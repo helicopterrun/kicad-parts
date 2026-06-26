@@ -165,17 +165,9 @@ def completeness(row: dict) -> tuple[bool, list[str]]:
         missing.append("footprint (fp_id)")
     if not row.get("mpn"):
         missing.append("MPN")
-    # pad==pin is enforced only for scaffolded House symbols (where we own both the pins
-    # and the footprint choice). Stock symbol/footprint pairings are author-validated and
-    # legitimately differ (connectors with shield pads, crystals with GND pads, etc.).
-    if row.get("symbol_source") == "house":
-        pc, pad = row.get("pin_count"), row.get("pad_count")
-        if pc not in (None, "") and pad not in (None, ""):
-            try:
-                if int(pc) != int(pad):
-                    missing.append(f"pad/pin mismatch ({pad} pads vs {pc} pins)")
-            except (TypeError, ValueError):
-                pass
+    # NB: pad-count vs pin-count is surfaced as an advisory chip in the UI, NOT a hard gate —
+    # real parts legitimately differ (connector shield/shell pads, QFN/QFP thermal pads,
+    # crystal GND pads). The interactive footprint-attach step still warns on a mismatch.
     return (not missing, missing)
 
 

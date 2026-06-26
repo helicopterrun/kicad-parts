@@ -27,6 +27,12 @@ try:  # standard-parts checklist
 except ImportError:
     pass
 
+try:  # board importer
+    from . import importer as _importer_cmd
+    _TOOLS += [_importer_cmd]
+except ImportError:
+    pass
+
 try:  # Phase 2
     from . import scaffold as _scaffold_cmd, preview as _preview_cmd
     _TOOLS += [_scaffold_cmd, _preview_cmd]

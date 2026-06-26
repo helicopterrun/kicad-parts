@@ -9,3 +9,7 @@ dist/
 
 # lib-table backups written by `kp init-libs`/`register-house`
 *.bak
+
+# datasheet PDFs are large vendor binaries, re-importable via `kp import-board`
+# (drop this line to track them, or use git-lfs)
+Datasheets/

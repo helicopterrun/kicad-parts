@@ -729,7 +729,10 @@ function lbl(r){return esc(r.mpn||r.lib_id||r.function||r.id);}
 function miniChips(r){
   const prim=(r.no_mpn==='true'||r.no_mpn===true);
   const it=[['sym',!!r.lib_id]];if(!prim){it.push(['fp',!!r.fp_id]);it.push(['mpn',!!r.mpn]);}
-  return it.map(x=>'<span class="chip '+(x[1]?'ok':'bad')+'">'+x[0]+' '+(x[1]?'✓':'✗')+'</span>').join('');
+  let html=it.map(x=>'<span class="chip '+(x[1]?'ok':'bad')+'">'+x[0]+' '+(x[1]?'✓':'✗')+'</span>').join('');
+  const pc=r.pin_count,pad=r.pad_count;
+  if(pc&&pad&&parseInt(pc)!==parseInt(pad))html+='<span class="chip" style="color:var(--warn);border-color:var(--warn)" title="pad/pin differ — review (advisory)">'+pad+'pad/'+pc+'pin</span>';
+  return html;
 }
 function card(r){
   const ready=r.ready?'<span class="chip ok">ready</span>':'';
