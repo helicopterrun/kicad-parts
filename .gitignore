@@ -1,0 +1,11 @@
+# regenerable caches / build artifacts
+__pycache__/
+*.pyc
+*.egg-info/
+.index/
+.datasheet-cache/
+build/
+dist/
+
+# lib-table backups written by `kp init-libs`/`register-house`
+*.bak

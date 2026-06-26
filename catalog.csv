@@ -1,0 +1,32 @@
+# catalog.csv — the kicad-parts master library (superset of approved_parts.csv).
+# Managed by `kp` / the web wizard; `id` is the row key, `stage` is the pipeline
+# (wishlist -> workbench -> library). Only library parts sync to a project's
+# approved_parts.csv; the first 12 columns project there verbatim via `kp sync`.
+mpn,manufacturer,datasheet,alt_mpn_1,alt_mpn_2,lifecycle_status,preferred_distributor,min_qty_price,package,value,function,notes,id,lib_id,fp_id,category,kp_keywords,symbol_source,stage,std_id,no_mpn,pin_count,pad_count,datasheet_path
+,,,,,,,,,100nF,Cap 0402 (0.1uF decoupling),"MLCC decoupling capacitor, 0402",c_0402,Device:C,Capacitor_SMD:C_0402_1005Metric,Passives,,stock,wishlist,c_0402,,2,2,
+,,,,,,,,,10uF,Cap 0603 (10uF bulk),"MLCC bulk capacitor, 0603",c_0603,Device:C,Capacitor_SMD:C_0603_1608Metric,Passives,,stock,wishlist,c_0603,,2,2,
+,,,,,,,,,,Polarized/electrolytic cap,Polarized capacitor (SMD electrolytic),cp_elec,Device:C_Polarized,Capacitor_SMD:CP_Elec_4x5.4,Passives,,stock,wishlist,cp_elec,,2,2,
+,,,,,,,,,,1N4148W signal diode,Fast small-signal diode,d_1n4148w,Diode:1N4148W,Diode_SMD:D_SOD-123,Diode,,stock,wishlist,d_1n4148w,,2,2,
+,,,,,,,,,,Schottky diode SOD-123,Schottky rectifier,d_schottky,Device:D_Schottky,Diode_SMD:D_SOD-123,Diode,,stock,wishlist,d_schottky,,2,2,
+,,,,,,,,,,TVS diode SOD-123,TVS / ESD protection diode,d_tvs,Device:D_TVS,Diode_SMD:D_SOD-123,Diode,,stock,wishlist,d_tvs,,2,2,
+,,,,,,,,,,Zener diode SOD-123,Zener diode,d_zener,Device:D_Zener,Diode_SMD:D_SOD-123,Diode,,stock,wishlist,d_zener,,2,2,
+,,,,,,,,,,Ferrite bead 0805,"Ferrite bead, 0805",fb_0805,Device:FerriteBead,Inductor_SMD:L_0805_2012Metric,Passives,,stock,wishlist,fb_0805,,2,2,
+,,,,,,,,,,Mounting hole M3,M3 mounting hole,h_mount_m3,Mechanical:MountingHole,MountingHole:MountingHole_3.2mm_M3,Mechanical,,stock,wishlist,h_mount_m3,true,0,0,
+,,,,,,,,,,Pin header 1x02,2-pin 2.54mm header,j_hdr_1x02,Connector:Conn_01x02_Pin,Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical,Connector,,stock,wishlist,j_hdr_1x02,,2,2,
+,,,,,,,,,,USB-C 2.0 receptacle,"USB-C receptacle, USB2.0",j_usb_c,Connector:USB_C_Receptacle_USB2.0_16P,Connector_USB:USB_C_Receptacle_GCT_USB4085,Connector,,stock,wishlist,j_usb_c,,17,20,
+,,,,,,,,,,Inductor 0603,"Chip inductor, 0603",l_0603,Device:L,Inductor_SMD:L_0603_1608Metric,Passives,,stock,wishlist,l_0603,,2,2,
+,,,,,,,,,,LED 0603,"Indicator LED, 0603",led_0603,Device:LED,LED_SMD:LED_0603_1608Metric,Opto,,stock,wishlist,led_0603,,2,2,
+,,,,,,,,,,+3V3 power symbol,+3.3V rail,pwr_3v3,power:+3V3,,Power,,stock,wishlist,pwr_3v3,true,1,,
+,,,,,,,,,,+5V power symbol,+5V rail,pwr_5v,power:+5V,,Power,,stock,wishlist,pwr_5v,true,1,,
+,,,,,,,,,,GND power symbol,Ground,pwr_gnd,power:GND,,Power,,stock,wishlist,pwr_gnd,true,1,,
+,,,,,,,,,,N-MOSFET 2N7002 SOT-23,Small-signal N-channel MOSFET,q_2n7002,Transistor_FET:2N7002,Package_TO_SOT_SMD:SOT-23,Transistors,,stock,wishlist,q_2n7002,,3,3,
+,,,,,,,,,,N-MOSFET AO3400A SOT-23,Power N-channel MOSFET,q_ao3400,Transistor_FET:AO3400A,Package_TO_SOT_SMD:SOT-23,Transistors,,stock,wishlist,q_ao3400,,3,3,
+,,,,,,,,,,P-MOSFET BSS84 SOT-23,Small-signal P-channel MOSFET,q_bss84,Transistor_FET:BSS84,Package_TO_SOT_SMD:SOT-23,Transistors,,stock,wishlist,q_bss84,,3,3,
+,,,,,,,,,,NPN MMBT3904 SOT-23,NPN BJT,q_mmbt3904,Transistor_BJT:MMBT3904,Package_TO_SOT_SMD:SOT-23,Transistors,,stock,wishlist,q_mmbt3904,,3,3,
+,,,,,,,,,,PNP MMBT3906 SOT-23,PNP BJT,q_mmbt3906,Transistor_BJT:MMBT3906,Package_TO_SOT_SMD:SOT-23,Transistors,,stock,wishlist,q_mmbt3906,,3,3,
+,,,,,,,,,,Resistor 0402,"Generic chip resistor, 0402",r_0402,Device:R,Resistor_SMD:R_0402_1005Metric,Passives,,stock,wishlist,r_0402,,2,2,
+,,,,,,,,,,Resistor 0603,"Generic chip resistor, 0603",r_0603,Device:R,Resistor_SMD:R_0603_1608Metric,Passives,,stock,wishlist,r_0603,,2,2,
+,,,,,,,,,,Test point,Test point pad,tp_test,Connector:TestPoint,TestPoint:TestPoint_Pad_D1.0mm,Mechanical,,stock,wishlist,tp_test,true,1,1,
+,,,,,,,,,3V3,LDO 3.3V AMS1117,1A fixed 3.3V linear regulator,u_ams1117_33,Regulator_Linear:AMS1117-3.3,Package_TO_SOT_SMD:SOT-223-3_TabPin2,Regulator,,stock,wishlist,u_ams1117_33,,3,4,
+,,,,,,,,,,ESD USBLC6-2SC6,USB ESD protection array,u_usblc6,Power_Protection:USBLC6-2SC6,Package_TO_SOT_SMD:SOT-23-6,Protection,,stock,wishlist,u_usblc6,,6,6,
+,,,,,,,,,,"Crystal SMD 3225 (4-pin, 2xGND)","SMD crystal, 3.2x2.5mm, 2 ground pads",y_crystal,Device:Crystal_GND24,Crystal:Crystal_SMD_3225-4Pin_3.2x2.5mm,Crystal,,stock,wishlist,y_crystal,,4,4,

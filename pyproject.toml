@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kicad-parts"
+version = "0.1.0"
+description = "Local KiCad parts-library manager: search stock symbols, scaffold custom symbols, attach footprints/datasheets, grow a house library + approved-parts catalog."
+requires-python = ">=3.10"
+# kicad_bench is installed as a sibling editable package (/root/kicad-bench) and is
+# imported directly; it is intentionally NOT a hard pip dependency so `pip install -e .`
+# stays offline. kicad-sch-api is an optional extra used only by the ERC self-test.
+dependencies = []
+
+[project.optional-dependencies]
+erc = ["kicad-sch-api"]
+
+[project.scripts]
+kp = "kicad_parts.main:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["kicad_parts*"]
+
+[tool.setuptools.package-data]
+kicad_parts = ["data/*.json"]
