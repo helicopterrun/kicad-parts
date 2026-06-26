@@ -73,19 +73,8 @@ _NAME_RE = re.compile(r'\(symbol\s+"([^"]+)"')
 _EXTENDS_RE = re.compile(r'\(extends\s+"([^"]+)"')
 
 
-def symbol_pin_count(lib_id: str) -> int | None:
-    """Pin count of a symbol, resolving `extends` (a derived symbol inherits base pins).
-
-    Fast: slices the lib's top-level symbol blocks by indentation and counts `(pin ...`
-    occurrences (so `(pin_names`/`(pin_numbers` are excluded). Returns None if unresolvable.
-    """
-    try:
-        sym_file, name = resolve_symbol(lib_id)
-    except PreviewError:
-        return None
-    if not sym_file.exists():
-        return None
-    text = sym_file.read_text(encoding="utf-8", errors="ignore")
+def _block_map(text: str) -> dict[str, str]:
+    """name -> raw top-level symbol block (sliced by single-tab indent; paren-scan fallback)."""
     starts = [m.start() + 1 for m in _TOPSYM_RE.finditer(text)]
     if starts:
         starts.append(len(text))
@@ -97,18 +86,53 @@ def symbol_pin_count(lib_id: str) -> int | None:
         m = _NAME_RE.match(b.lstrip())
         if m:
             blocks[m.group(1)] = b
+    return blocks
+
+
+def _pins_from_block(block: str) -> list[dict]:
+    try:
+        node = sexpr.parse_sexpr(block)
+    except Exception:
+        return []
+    out = []
+    for pin in sexpr.walk_pins(node):
+        num = sexpr.first(pin, "number")
+        nm = sexpr.first(pin, "name")
+        out.append({
+            "number": num[1] if num and len(num) > 1 else "",
+            "name": nm[1] if nm and len(nm) > 1 else "",
+            "etype": pin[1] if len(pin) > 1 else "",
+        })
+    return out
+
+
+def symbol_pins(lib_id: str) -> list[dict] | None:
+    """Pins of a symbol [{number,name,etype}], resolving `extends` (derived inherit base
+    pins). Returns None if the symbol can't be resolved, [] if it genuinely has no pins."""
+    try:
+        sym_file, name = resolve_symbol(lib_id)
+    except PreviewError:
+        return None
+    if not sym_file.exists():
+        return None
+    blocks = _block_map(sym_file.read_text(encoding="utf-8", errors="ignore"))
     cur, seen = name, set()
     while cur and cur not in seen:
         seen.add(cur)
         b = blocks.get(cur)
         if b is None:
             return None
-        n = len(_PIN_RE.findall(b))
-        if n > 0:
-            return n
+        pins = _pins_from_block(b)
+        if pins:
+            return pins
         ext = _EXTENDS_RE.search(b)
         cur = ext.group(1) if ext else None
-    return 0
+    return []
+
+
+def symbol_pin_count(lib_id: str) -> int | None:
+    pins = symbol_pins(lib_id)
+    return None if pins is None else len(pins)
 
 
 def export_sym_svg(lib_id: str) -> bytes:

@@ -119,12 +119,38 @@ def _run(root: Path) -> list[tuple[bool, str, str]]:
             return "sync gated to Library; promote→sync loads in design-block-generator gate"
         return "sync gated to Library; promote→sync OK (validate_block_spec.py absent)"
 
+    def c_ui_backend():
+        # catalog.delete round-trip
+        catalog.upsert({"mpn": "DEL-1", "lib_id": "Device:R", "stage": "wishlist"})
+        assert catalog.find("DEL-1"), "upsert failed"
+        assert catalog.delete("DEL-1"), "delete returned False"
+        assert not catalog.find("DEL-1"), "row still present after delete"
+        # symbol pins (with name/number/type), resolving extends
+        pins = preview.symbol_pins("Device:R")
+        assert pins is not None and len(pins) == 2, f"Device:R pins={pins}"
+        # datasheet discovery + render (guarded on poppler)
+        if shutil.which("pdftoppm") and shutil.which("pdftotext"):
+            from kicad_bench import datasheet as dsmod
+            src = next(iter(Path("/root/lvds-driver-v1").glob("*.pdf")), None) \
+                or next(iter(Path("/root/usb-uart-bridge-v1").rglob("*.pdf")), None)
+            if src:
+                dd = root / "Datasheets"
+                dd.mkdir(exist_ok=True)
+                shutil.copyfile(src, dd / "v.pdf")
+                pdfs = dsmod._datasheet_pdfs(root)
+                assert any(p.name == "v.pdf" for p in pdfs), "datasheet not discovered"
+                png = dsmod._render(dd / "v.pdf", 1, 100, root / dsmod.CACHE_DIRNAME)
+                assert png.exists() and png.stat().st_size > 0, "datasheet render failed"
+                return "delete + symbol_pins + datasheet render OK"
+        return "delete + symbol_pins OK (poppler/datasheet skipped)"
+
     check("index/search", c_index)
     check("symbol preview", c_preview)
     check("scaffold", c_scaffold)
     check("lib-table register", c_libtable)
     check("standard parts", c_standard)
     check("stage gate + sync", c_stage_sync)
+    check("ui backend (delete/pins/datasheet)", c_ui_backend)
     return results
 
 

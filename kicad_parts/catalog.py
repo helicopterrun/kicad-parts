@@ -140,6 +140,16 @@ def set_stage(key: str, stage: str) -> bool:
 set_status = set_stage
 
 
+def delete(key: str) -> bool:
+    """Remove a row by its `id` or `mpn`. Returns True if something was removed."""
+    rows = load()
+    kept = [r for r in rows if not (r.get("id") == key or r.get("mpn") == key)]
+    if len(kept) == len(rows):
+        return False
+    fsutil.atomic_write_text(paths.catalog_csv(), _serialize(kept))
+    return True
+
+
 def completeness(row: dict) -> tuple[bool, list[str]]:
     """What's still missing before a part may enter the Library stage.
 

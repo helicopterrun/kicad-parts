@@ -38,6 +38,10 @@ def catalog_csv() -> Path:
     return parts_root() / "catalog.csv"
 
 
+def datasheets_dir() -> Path:
+    return parts_root() / "Datasheets"
+
+
 def index_dir() -> Path:
     return parts_root() / ".index"
 
