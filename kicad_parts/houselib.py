@@ -6,6 +6,7 @@ registration has something real to point at). Phase 2 adds `add_symbol` / `copy_
 """
 from __future__ import annotations
 
+import datetime
 import re
 import shutil
 from pathlib import Path
@@ -14,6 +15,30 @@ from .core import paths, sexpr
 from .core import fsutil
 
 HOUSE_NICK = "House"
+_KEEP_SNAPSHOTS = 50
+
+
+def _snapshot() -> None:
+    """Copy the current House.kicad_sym into house-lib/.history/ before it is overwritten.
+
+    Phone edits are easy to fat-finger; every write is therefore reversible from a
+    timestamped snapshot. The newest `_KEEP_SNAPSHOTS` are retained.
+    """
+    sym = paths.house_sym()
+    if not sym.exists():
+        return
+    hist = paths.house_lib_dir() / ".history"
+    hist.mkdir(parents=True, exist_ok=True)
+    ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    dst = hist / f"House.{ts}.kicad_sym"
+    if not dst.exists():
+        shutil.copy2(sym, dst)
+    snaps = sorted(hist.glob("House.*.kicad_sym"))
+    for old in snaps[:-_KEEP_SNAPSHOTS]:
+        try:
+            old.unlink()
+        except OSError:
+            pass
 
 
 def _sym_version() -> str:
@@ -66,6 +91,7 @@ def add_symbol(symbol_block: str) -> str:
     the library header/version (no lossy whole-file re-serialization).
     """
     ensure_skeleton()
+    _snapshot()
     name = _block_name(symbol_block)
     text = paths.house_sym().read_text()
     header = _header_only(text)                      # preamble, no closing paren
@@ -78,6 +104,7 @@ def add_symbol(symbol_block: str) -> str:
 
 def set_property(name: str, key: str, value: str) -> None:
     """Set a property (e.g. Footprint) on an existing house symbol. Atomic rewrite."""
+    _snapshot()
     text = paths.house_sym().read_text()
     header = _header_only(text)
     blocks, found = [], False
