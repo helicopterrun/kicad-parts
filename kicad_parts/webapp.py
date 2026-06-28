@@ -485,9 +485,9 @@ dialog::backdrop{background:#000a}
 .ed-tools button.on{background:var(--accent);color:#08203a;border-color:var(--accent);font-weight:600}
 .ed-main{display:grid;grid-template-columns:1fr 320px;gap:10px;align-items:start}
 @media(max-width:820px){.ed-main{grid-template-columns:1fr}}
-#ecanvasWrap{position:relative;background:#fff;border:1px solid var(--line);border-radius:8px;height:62vh;overflow:hidden;touch-action:none;user-select:none}
+#ecanvasWrap{position:relative;background:#0e0f12;border:1px solid var(--line);border-radius:8px;height:62vh;overflow:hidden;touch-action:none;user-select:none}
 #ecanvas{width:100%;height:100%;display:block}
-#edHint{position:absolute;left:8px;bottom:6px;right:8px;color:#888;pointer-events:none;background:#ffffffcc;border-radius:5px;padding:2px 5px}
+#edHint{position:absolute;left:8px;bottom:6px;right:8px;color:#9aa3ad;pointer-events:none;background:#0e0f12d0;border-radius:5px;padding:2px 5px}
 #einspect{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px;max-height:62vh;overflow:auto}
 .ed-f{margin:5px 0} .ed-f>label{font-size:11px;color:var(--dim);display:block;margin:0 0 2px}
 .ed-g2{display:grid;grid-template-columns:1fr 1fr;gap:6px} .ed-g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
@@ -495,14 +495,9 @@ dialog::backdrop{background:#000a}
 .ed-chk{display:flex;align-items:center;gap:6px;font-size:12px} .ed-chk input{width:auto}
 #edSymPanel .prow{display:flex;gap:6px;align-items:center;border-bottom:1px solid var(--line);padding:4px 0;font-size:12px}
 #edSymPanel .prow .pk{width:84px;flex:none;color:var(--dim);overflow:hidden;text-overflow:ellipsis}
-#eground img{display:block;max-width:100%;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px;margin-top:6px}
-svg .pin{stroke:#c0392b;stroke-width:6} svg .pindot{fill:#c0392b}
-svg .gfx{fill:none;stroke:#7a3ea8;stroke-width:6} svg .gfx.bg{fill:#fce9a8aa}
-svg .ptext{fill:#2b6} svg .gtext{fill:#7a3ea8}
-svg .lbl{fill:#444;font-size:11px} svg .num{fill:#888;font-size:10px}
-svg .sel{stroke:var(--accent)!important;stroke-width:8!important}
-svg .handle{fill:#fff;stroke:var(--accent);stroke-width:3}
-svg .gridln{stroke:#e6e6e6;stroke-width:1} svg .axis{stroke:#cdd6e0;stroke-width:1.5}
+#eground svg,#eground img{display:block;max-width:100%;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px;margin-top:6px}
+/* canvas element colours are inlined per element in edRenderCanvas (EC palette) so they
+   render regardless of CSS quirks (an SVG <line> with no stroke is invisible) */
 </style></head>
 <body>
 <header>
@@ -956,6 +951,8 @@ $('seedAll').onclick=async()=>{const {items}=await jget('/api/standard');const t
 // ══ graphical symbol editor ══════════════════════════════════════════════════════
 const GRIDMM=1.27, PINSTYLES=["line","inverted","clock","inverted_clock","input_low","clock_low","output_low","edge_clock_high","non_logic"], FILLS=["none","outline","background"];
 let ED={model:null,libId:null,unit:0,sel:null,tool:'select',view:{s:8,ox:0,oy:0},hist:[],hpos:-1,dirty:false};
+// dark-mode canvas palette (inlined onto every element so it never depends on CSS)
+const EC={grid:'#23262c',axis:'#3a414e',pin:'#ff7a6b',gfx:'#62b6ff',gfxbg:'#62b6ff26',gfxout:'#62b6ff55',ptext:'#5fd38a',gtext:'#62b6ff',lbl:'#dfe4ea',num:'#ffb454',sel:'#ffd23f',handle:'#ffd23f'};
 const snap=v=>Math.round(v/GRIDMM)*GRIDMM;
 const r4=v=>Math.round(v*1e4)/1e4;
 const toPx=(x,y)=>[ED.view.ox+x*ED.view.s, ED.view.oy-y*ED.view.s];
@@ -1055,29 +1052,30 @@ function svgEl(tag,a){let s='<'+tag;for(const k in a)s+=' '+k+'="'+a[k]+'"';retu
 function edRenderCanvas(){const wrap=$('ecanvasWrap'),svg=$('ecanvas');const W=wrap.clientWidth||600,H=wrap.clientHeight||400;
   svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.setAttribute('width',W);svg.setAttribute('height',H);
   let out='';
-  // grid
+  // grid + axis
   const px=GRIDMM*ED.view.s;if(px>=7){const[mnx,mxy]=toMM(0,0),[mxx,mny]=toMM(W,H);let n=0;
-    for(let gx=Math.floor(mnx/GRIDMM)*GRIDMM;gx<=mxx&&n<500;gx+=GRIDMM,n++){const[sx]=toPx(gx,0);out+='<line class="gridln" x1="'+sx+'" y1="0" x2="'+sx+'" y2="'+H+'"/>';}
-    for(let gy=Math.floor(mny/GRIDMM)*GRIDMM;gy<=mxy&&n<1000;gy+=GRIDMM,n++){const[,sy]=toPx(0,gy);out+='<line class="gridln" x1="0" y1="'+sy+'" x2="'+W+'" y2="'+sy+'"/>';}}
-  const[ax,ay]=toPx(0,0);out+='<line class="axis" x1="'+ax+'" y1="0" x2="'+ax+'" y2="'+H+'"/><line class="axis" x1="0" y1="'+ay+'" x2="'+W+'" y2="'+ay+'"/>';
+    for(let gx=Math.floor(mnx/GRIDMM)*GRIDMM;gx<=mxx&&n<500;gx+=GRIDMM,n++){const[sx]=toPx(gx,0);out+='<line x1="'+sx+'" y1="0" x2="'+sx+'" y2="'+H+'" stroke="'+EC.grid+'" stroke-width="1"/>';}
+    for(let gy=Math.floor(mny/GRIDMM)*GRIDMM;gy<=mxy&&n<1000;gy+=GRIDMM,n++){const[,sy]=toPx(0,gy);out+='<line x1="0" y1="'+sy+'" x2="'+W+'" y2="'+sy+'" stroke="'+EC.grid+'" stroke-width="1"/>';}}
+  const[ax,ay]=toPx(0,0);out+='<line x1="'+ax+'" y1="0" x2="'+ax+'" y2="'+H+'" stroke="'+EC.axis+'" stroke-width="1.5"/><line x1="0" y1="'+ay+'" x2="'+W+'" y2="'+ay+'" stroke="'+EC.axis+'" stroke-width="1.5"/>';
   const u=ED.model.units[ED.unit];
   // properties (symbol-level, visible)
   ED.model.properties.forEach((p,i)=>{if(p.hide)return;const[x,y]=toPx(p.x,p.y);const sel=ED.sel&&ED.sel.type==='prop'&&ED.sel.idx===i;
-    out+='<text class="ptext'+(sel?' sel':'')+'" x="'+x+'" y="'+y+'" font-size="'+Math.max(9,p.size*ED.view.s)+'" text-anchor="middle" dominant-baseline="middle">'+esc((p.key==='Reference'||p.key==='Value')?p.value:p.key)+'</text>';});
+    out+='<text x="'+x+'" y="'+y+'" fill="'+(sel?EC.sel:EC.ptext)+'" font-size="'+Math.max(9,p.size*ED.view.s)+'" text-anchor="middle" dominant-baseline="middle">'+esc((p.key==='Reference'||p.key==='Value')?p.value:p.key)+'</text>';});
   // graphics
-  if(u)u.graphics.forEach((g,i)=>{const sel=ED.sel&&ED.sel.type==='gfx'&&ED.sel.idx===i;const cls='gfx'+(g.fill==='background'?' bg':'')+(sel?' sel':'');
-    if(g.kind==='rectangle'){const[x1,y1]=toPx(g.start[0],g.start[1]),[x2,y2]=toPx(g.end[0],g.end[1]);out+='<rect class="'+cls+'" x="'+Math.min(x1,x2)+'" y="'+Math.min(y1,y2)+'" width="'+Math.abs(x2-x1)+'" height="'+Math.abs(y2-y1)+'"/>';}
-    else if(g.kind==='circle'){const[cx,cy]=toPx(g.center[0],g.center[1]);out+='<circle class="'+cls+'" cx="'+cx+'" cy="'+cy+'" r="'+(g.radius*ED.view.s)+'"/>';}
-    else if(g.kind==='polyline'){out+='<polyline class="'+cls+'" points="'+g.pts.map(p=>toPx(p[0],p[1]).join(',')).join(' ')+'"/>';}
-    else if(g.kind==='arc'){out+='<polyline class="'+cls+'" points="'+arcPts(g.start,g.mid,g.end).map(p=>toPx(p[0],p[1]).join(',')).join(' ')+'"/>';}
-    else if(g.kind==='text'){const[x,y]=toPx(g.x,g.y);out+='<text class="gtext'+(sel?' sel':'')+'" x="'+x+'" y="'+y+'" font-size="'+Math.max(9,(g.text_size||1.27)*ED.view.s)+'" text-anchor="middle" dominant-baseline="middle">'+esc(g.text||'')+'</text>';}});
-  // pins
+  if(u)u.graphics.forEach((g,i)=>{const sel=ED.sel&&ED.sel.type==='gfx'&&ED.sel.idx===i;const sc=sel?EC.sel:EC.gfx,sw=sel?8:6;
+    const fc=g.fill==='background'?EC.gfxbg:(g.fill==='outline'?EC.gfxout:'none');
+    if(g.kind==='rectangle'){const[x1,y1]=toPx(g.start[0],g.start[1]),[x2,y2]=toPx(g.end[0],g.end[1]);out+='<rect x="'+Math.min(x1,x2)+'" y="'+Math.min(y1,y2)+'" width="'+Math.abs(x2-x1)+'" height="'+Math.abs(y2-y1)+'" fill="'+fc+'" stroke="'+sc+'" stroke-width="'+sw+'"/>';}
+    else if(g.kind==='circle'){const[cx,cy]=toPx(g.center[0],g.center[1]);out+='<circle cx="'+cx+'" cy="'+cy+'" r="'+(g.radius*ED.view.s)+'" fill="'+fc+'" stroke="'+sc+'" stroke-width="'+sw+'"/>';}
+    else if(g.kind==='polyline'){out+='<polyline points="'+g.pts.map(p=>toPx(p[0],p[1]).join(',')).join(' ')+'" fill="'+fc+'" stroke="'+sc+'" stroke-width="'+sw+'"/>';}
+    else if(g.kind==='arc'){out+='<polyline points="'+arcPts(g.start,g.mid,g.end).map(p=>toPx(p[0],p[1]).join(',')).join(' ')+'" fill="none" stroke="'+sc+'" stroke-width="'+sw+'"/>';}
+    else if(g.kind==='text'){const[x,y]=toPx(g.x,g.y);out+='<text x="'+x+'" y="'+y+'" fill="'+(sel?EC.sel:EC.gtext)+'" font-size="'+Math.max(9,(g.text_size||1.27)*ED.view.s)+'" text-anchor="middle" dominant-baseline="middle">'+esc(g.text||'')+'</text>';}});
+  // pins (inline stroke — an SVG <line> with no stroke is invisible)
   if(u)u.pins.forEach((p,i)=>{const sel=ED.sel&&ED.sel.type==='pin'&&ED.sel.idx===i;const[a,b]=pinSeg(p);const[ex,ey]=toPx(a[0],a[1]),[bx,by]=toPx(b[0],b[1]);
-    out+='<line class="pin'+(sel?' sel':'')+'" x1="'+ex+'" y1="'+ey+'" x2="'+bx+'" y2="'+by+'"/><circle class="pindot" cx="'+ex+'" cy="'+ey+'" r="3"/>';
-    out+='<text class="num" x="'+((ex+bx)/2)+'" y="'+((ey+by)/2-3)+'" text-anchor="middle">'+esc(p.number)+'</text>';
-    out+='<text class="lbl" x="'+bx+'" y="'+by+'" text-anchor="middle" dominant-baseline="middle">'+esc(p.name==='~'?'':p.name)+'</text>';});
-  // handles for selection
-  handles().forEach(h=>{const[x,y]=toPx(h.x,h.y);out+='<rect class="handle" x="'+(x-5)+'" y="'+(y-5)+'" width="10" height="10"/>';});
+    out+='<line x1="'+ex+'" y1="'+ey+'" x2="'+bx+'" y2="'+by+'" stroke="'+(sel?EC.sel:EC.pin)+'" stroke-width="'+(sel?8:6)+'" stroke-linecap="round"/><circle cx="'+ex+'" cy="'+ey+'" r="4" fill="'+(sel?EC.sel:EC.pin)+'"/>';
+    out+='<text x="'+((ex+bx)/2)+'" y="'+((ey+by)/2-4)+'" fill="'+EC.num+'" font-size="11" text-anchor="middle">'+esc(p.number)+'</text>';
+    out+='<text x="'+bx+'" y="'+by+'" fill="'+EC.lbl+'" font-size="11" text-anchor="middle" dominant-baseline="middle">'+esc(p.name==='~'?'':p.name)+'</text>';});
+  // selection handles
+  handles().forEach(h=>{const[x,y]=toPx(h.x,h.y);out+='<rect x="'+(x-5)+'" y="'+(y-5)+'" width="10" height="10" fill="#fff" stroke="'+EC.handle+'" stroke-width="3"/>';});
   svg.innerHTML=out;}
 function handles(){const el=selEl();if(!el)return [];const t=ED.sel.type;
   if(t==='pin')return [{x:el.x,y:el.y,role:'pos'}];
