@@ -1,0 +1,16 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html, body, #app { height: 100%; margin: 0; }
+body { background: #1b1c1f; color: #d4d7dd; }
+
+@layer components {
+  .chip { @apply bg-[#2d2f34] border border-line rounded-full px-2.5 py-1 text-xs cursor-pointer hover:bg-[#383b41]; }
+  .btn  { @apply bg-[#2d2f34] border border-line rounded-md px-3 py-1.5 cursor-pointer hover:bg-[#383b41] text-fg; }
+  .btn-primary { @apply bg-[#1e2a38] border-info text-white; }
+}
+
+/* thin dark scrollbars */
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-thumb { background: #34363b; border-radius: 6px; }

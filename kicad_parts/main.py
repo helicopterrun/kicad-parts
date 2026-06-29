@@ -51,6 +51,12 @@ try:  # Phase 4
 except ImportError:
     pass
 
+try:  # cockpit (FastAPI + Vue dashboard) — optional, needs `fastapi`
+    from .cockpit import app as _cockpit_cmd
+    _TOOLS += [_cockpit_cmd]
+except ImportError:
+    pass
+
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
