@@ -47,7 +47,9 @@ Save), the bottom half is the **pipeline board** + a **standard-parts checklist*
 
 1. **Find** — search stock + House symbols; click a hit for an inline SVG preview.
 2. **Or scaffold** — *+ Scaffold* opens a pin-table editor (number / name / electrical type /
-   side). Generate produces a valid, on-grid House symbol you then beautify in KiCad.
+   side). **Seed pins** can pre-fill it from a datasheet in `Datasheets/` (a best-effort DRAFT
+   from the kicad-bench extractor — verify against the pinout figure; multi-package parts take
+   a package). Generate produces a valid, on-grid House symbol you then beautify in KiCad.
 3. **Attach footprint** — *Suggest* uses the symbol's `ki_fp_filters`; the pad-count is
    checked against the pin-count and flagged on mismatch. Stock footprints are referenced in
    place; for House symbols the chosen `.kicad_mod` is copied into `House.pretty/`.
@@ -88,6 +90,7 @@ added) and a one-click **→ Wishlist**. CLI: `kp standard list | add <id> | see
 | `kp index [--rebuild]` | build/refresh the symbol search index (~1.9 s cold, cached after) |
 | `kp search <terms>` | rank stock + House symbols (House + approved boosted) |
 | `kp scaffold --spec spec.json` | generate a House symbol from `{meta, pins}` |
+| `kp scaffold --from-datasheet PART [--package X]` | seed pins from a datasheet (DRAFT — verify vs the pinout figure); `--dry-run` prints the spec |
 | `kp preview-sym <Lib:Name>` / `kp preview-fp <Lib:Name>` | export an SVG |
 | `kp catalog list/add` | manage the master catalog (listed by stage) |
 | `kp standard list/add/seed` | the bog-standard parts checklist → Wishlist |

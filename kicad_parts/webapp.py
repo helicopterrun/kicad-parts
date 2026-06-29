@@ -133,6 +133,8 @@ def _make_handler(state: _State):
                     return self._ds_meta(q)
                 if path == "/api/datasheet/png":
                     return self._ds_png(q)
+                if path == "/api/datasheet/pins":
+                    return self._ds_pins(q)
                 return self._err(404, f"no route {path}")
             except Exception as e:  # noqa: BLE001
                 return self._err(500, str(e))
@@ -353,6 +355,22 @@ def _make_handler(state: _State):
             dpi = int(q.get("dpi", 150) or 150)
             png = dsmod._render(p, page, dpi, paths.parts_root() / dsmod.CACHE_DIRNAME)
             return self._send(200, png.read_bytes(), "image/png")
+
+        def _ds_pins(self, q):
+            """DRAFT pin table extracted from a local datasheet, to seed the scaffold dialog.
+            Best-effort — the user verifies against the rendered pinout figure."""
+            if not shutil.which("pdftotext"):
+                return self._err(400, "poppler not installed (pdftotext) — extraction unavailable")
+            p = self._ds_resolve(q.get("file", ""))
+            if not p:
+                return self._err(404, "datasheet not found")
+            from kicad_bench import datasheet as dsmod
+            root = paths.parts_root()
+            pages = dsmod._cached_or_live_pages(root, p)
+            loc = dsmod._locate_pages(pages)
+            pinout = [pg for pg in loc.get("pinout", []) if pg not in dsmod._toc_pages(loc)]
+            r = dsmod.extract_pin_table(pages, pinout, q.get("package") or None)
+            return self._send(200, r)
 
         def _post_datasheet_upload(self):
             q = self._q()
@@ -636,6 +654,12 @@ dialog::backdrop{background:#000a}
       <div><label>ki_fp_filters (glob)</label><input id="s_fpf" placeholder="SOT?23*"></div>
     </div>
     <label>Description</label><input id="s_desc">
+    <div class="row" style="margin-top:8px;display:flex;gap:6px;align-items:center">
+      <input id="s_dsfile" placeholder="seed pins from datasheet in Datasheets/ (e.g. ap2112k-3.3.pdf)" style="flex:1">
+      <input id="s_dspkg" placeholder="package (opt)" style="width:120px">
+      <button type="button" class="x" id="seedPins">Seed pins ⤓</button>
+    </div>
+    <div id="seedNote" style="font-size:12px;color:var(--muted);margin:3px 0"></div>
     <table class="pins" id="pinTable"><thead><tr><th>#</th><th>name</th><th>type</th><th>side</th><th></th></tr></thead><tbody></tbody></table>
     <div class="foot"><button type="button" id="addPin">+ pin</button><span class="sp"></span>
       <button type="button" class="ghost" id="cancelScaffold">Cancel</button><button type="button" class="primary" id="doScaffold">Generate</button></div>
@@ -760,7 +784,26 @@ function pinRow(){const tb=$('pinTable').querySelector('tbody');const tr=documen
   tr.innerHTML='<td><input class="pn" style="width:46px"></td><td><input class="pnm"></td><td><select class="pet">'+ETYPES.map(e=>'<option>'+e+'</option>').join('')+'</select></td><td><select class="psd"><option value="">auto</option><option>L</option><option>R</option><option>T</option><option>B</option></select></td><td><button type="button" class="x">✕</button></td>';
   tr.querySelector('button').onclick=()=>tr.remove();tb.appendChild(tr);}
 $('addPin').onclick=pinRow;
-$('scaffoldBtn').onclick=()=>{const tb=$('pinTable').querySelector('tbody');tb.innerHTML='';pinRow();pinRow();$('s_name').value='';$('scaffoldNote').innerHTML='';$('scaffoldDlg').showModal();};
+// Seed the pin table from a local datasheet (DRAFT — kicad-bench extractor; verify vs figure).
+$('seedPins').onclick=async()=>{
+  const f=$('s_dsfile').value.trim(); if(!f)return toast('enter a datasheet filename','warn');
+  const pkg=$('s_dspkg').value.trim();
+  $('seedNote').textContent='extracting…';
+  let r; try{r=await jget('/api/datasheet/pins?file='+enc(f)+(pkg?'&package='+enc(pkg):''));}
+  catch(e){$('seedNote').textContent='';return toast(e.message,'warn');}
+  const tb=$('pinTable').querySelector('tbody');
+  if(r.pins&&r.pins.length){tb.innerHTML='';
+    r.pins.forEach(p=>{pinRow();const tr=tb.lastChild;
+      tr.querySelector('.pn').value=p.number;tr.querySelector('.pnm').value=p.name;
+      tr.querySelector('.pet').value=p.etype;});
+    if(!$('s_name').value)$('s_name').value=f.replace(/\\.pdf$/i,'');
+  }
+  const av=r.packages_available||[],warn=(r.warnings||[]).join(' ');
+  $('seedNote').innerHTML='<b>'+esc(r.confidence)+'</b> draft · '+(r.pins?r.pins.length:0)+' pins'
+    +(av.length>1?' · packages: '+esc(av.join(', ')):'')+(warn?' — '+esc(warn):'');
+  if(av.length>1&&!pkg)toast('multi-package table — set a package and re-seed','warn');
+};
+$('scaffoldBtn').onclick=()=>{const tb=$('pinTable').querySelector('tbody');tb.innerHTML='';pinRow();pinRow();$('s_name').value='';$('s_dsfile').value='';$('s_dspkg').value='';$('seedNote').textContent='';$('scaffoldNote').innerHTML='';$('scaffoldDlg').showModal();};
 $('cancelScaffold').onclick=()=>$('scaffoldDlg').close();
 $('doScaffold').onclick=async()=>{
   const pins=[...$('pinTable').querySelectorAll('tbody tr')].map(tr=>({number:tr.querySelector('.pn').value.trim(),name:tr.querySelector('.pnm').value.trim(),etype:tr.querySelector('.pet').value,side:tr.querySelector('.psd').value})).filter(p=>p.number);
