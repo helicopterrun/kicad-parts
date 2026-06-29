@@ -1,0 +1,59 @@
+"""app — the FastAPI cockpit factory + the `kp cockpit` command.
+
+Sync route handlers run in Starlette's threadpool, so a slow `kicad-cli` export blocks only
+its worker thread (same semantics as the legacy ThreadingHTTPServer); the ~30s 3D raytrace
+stays on BoardState's daemon thread and never blocks a request. The built Vue SPA is served
+from `static/` (mounted last so `/api/*` wins).
+"""
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+
+from .registry import BoardRegistry
+from .boardstate import BoardStatePool
+from .sse import EventBroker
+from .routers import board, boards, events
+
+STATIC_DIR = Path(__file__).parent / "static"
+
+
+def create_app() -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.broker = EventBroker(app.state.registry, app.state.pool)
+        yield
+
+    app = FastAPI(title="KiCad Cockpit", lifespan=lifespan,
+                  docs_url="/api/docs", openapi_url="/api/openapi.json")
+    app.state.registry = BoardRegistry()
+    app.state.pool = BoardStatePool(app.state.registry)
+
+    app.include_router(boards.router)
+    app.include_router(board.router)
+    app.include_router(events.router)
+
+    if STATIC_DIR.is_dir():
+        app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True))
+    return app
+
+
+# ── `kp cockpit` ────────────────────────────────────────────────────────────────
+def run(args) -> int:
+    import uvicorn
+    if not STATIC_DIR.is_dir():
+        print("note: SPA not built yet (kicad_parts/cockpit/static missing) — API only. "
+              "Build it with `npm run build` in kicad_parts/cockpit/web.")
+    print(f"KiCad cockpit → http://{args.host}:{args.port}   (Ctrl-C to stop)")
+    uvicorn.run(create_app(), host=args.host, port=args.port, log_level="warning")
+    return 0
+
+
+def add_parser(sub):
+    p = sub.add_parser("cockpit", help="unified multi-board dashboard (FastAPI + Vue) — supersedes `kb sidecar`")
+    p.add_argument("--host", default="0.0.0.0", help="bind host (default 0.0.0.0 for LAN)")
+    p.add_argument("--port", type=int, default=8765, help="port (default 8765)")
+    p.set_defaults(func=run)

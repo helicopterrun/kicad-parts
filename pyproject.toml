@@ -14,6 +14,10 @@ dependencies = []
 
 [project.optional-dependencies]
 erc = ["kicad-sch-api"]
+# The cockpit (multi-board FastAPI + Vue dashboard). Kept optional so the base install
+# stays offline; `kp cockpit` import-guards these. uvicorn/sse-starlette are usually
+# already present on the host.
+cockpit = ["fastapi", "uvicorn", "sse-starlette"]
 
 [project.scripts]
 kp = "kicad_parts.main:main"
@@ -23,4 +27,4 @@ where = ["."]
 include = ["kicad_parts*"]
 
 [tool.setuptools.package-data]
-kicad_parts = ["data/*.json"]
+kicad_parts = ["data/*.json", "cockpit/static/*", "cockpit/static/assets/*"]
