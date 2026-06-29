@@ -29,7 +29,6 @@ const TABS = [
 ]
 const tab = ref('audit')
 const docTabs = ref([])
-const libUrl = computed(() => `${location.protocol}//${location.hostname}:8780/`)
 
 // Parts → Datasheets deep-link: PartsView calls openDatasheet, DatasheetsView watches dsRequest.
 const dsRequest = ref(null)
@@ -91,7 +90,6 @@ onMounted(async () => {
       <span class="text-xs" :class="live.connected ? 'text-ok' : 'text-muted'" title="live updates">
         ● {{ live.connected ? 'live' : '…' }}
       </span>
-      <a class="btn" :href="libUrl" target="_blank" rel="noopener" title="symbol editor (kp web)">Editor ↗</a>
     </header>
 
     <!-- BOARD section -->

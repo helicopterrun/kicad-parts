@@ -5,11 +5,13 @@ import SearchView from './SearchView.vue'
 import CatalogView from './CatalogView.vue'
 import StandardView from './StandardView.vue'
 import ScaffoldView from './ScaffoldView.vue'
+import SymbolEditor from './SymbolEditor.vue'
 
 const lib = useLib()
 const SUB = [
   { key: 'catalog', label: 'Catalog', comp: CatalogView },
   { key: 'search', label: 'Search', comp: SearchView },
+  { key: 'editor', label: 'Editor', comp: SymbolEditor },
   { key: 'scaffold', label: 'Scaffold', comp: ScaffoldView },
   { key: 'standard', label: 'Standard', comp: StandardView },
 ]

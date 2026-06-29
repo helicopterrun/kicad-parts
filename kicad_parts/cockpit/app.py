@@ -10,7 +10,8 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .registry import BoardRegistry
@@ -34,6 +35,12 @@ def create_app() -> FastAPI:
     app.state.registry = BoardRegistry()
     app.state.pool = BoardStatePool(app.state.registry)
     app.state.library = LibraryState()
+
+    @app.exception_handler(ValueError)
+    async def _value_error(request: Request, exc: ValueError):
+        # mirror kp-web: a ValueError from a handler is a 400 with its message (the editor's
+        # "changed on disk" reload flow and scaffold/validation errors depend on this).
+        return JSONResponse(status_code=400, content={"detail": str(exc)})
 
     app.include_router(boards.router)
     app.include_router(board.router)
