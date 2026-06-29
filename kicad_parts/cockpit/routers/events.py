@@ -26,3 +26,22 @@ async def board_events(bid: str, request: Request):
             await broker.unsubscribe(bid, q)
 
     return EventSourceResponse(gen())
+
+
+@router.get("/api/lib/events")
+async def lib_events(request: Request):
+    broker = request.app.state.libbroker
+    q = await broker.subscribe()
+
+    async def gen():
+        try:
+            yield {"event": "hello", "data": "{}"}
+            while True:
+                if await request.is_disconnected():
+                    break
+                ev = await q.get()
+                yield {"event": ev["type"], "data": json.dumps(ev)}
+        finally:
+            await broker.unsubscribe(q)
+
+    return EventSourceResponse(gen())

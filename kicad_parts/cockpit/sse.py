@@ -67,3 +67,43 @@ class EventBroker:
                 await asyncio.sleep(POLL_SECONDS)
         except asyncio.CancelledError:
             pass
+
+
+class LibraryBroker:
+    """One watcher (started on first subscriber) that emits `catalog_changed` when the
+    library mutates — either in-process (version bump after a POST) or via an external CLI
+    edit (catalog.csv mtime). Drives the SPA's catalog/search refresh."""
+    def __init__(self, library):
+        self.library = library
+        self._subs: set[asyncio.Queue] = set()
+        self._task: asyncio.Task | None = None
+        self._lock = asyncio.Lock()
+
+    async def subscribe(self) -> asyncio.Queue:
+        q: asyncio.Queue = asyncio.Queue()
+        async with self._lock:
+            self._subs.add(q)
+            if self._task is None:
+                self._task = asyncio.create_task(self._watch())
+        return q
+
+    async def unsubscribe(self, q: asyncio.Queue):
+        async with self._lock:
+            self._subs.discard(q)
+            if not self._subs and self._task:
+                self._task.cancel()
+                self._task = None
+
+    async def _watch(self):
+        from .. import catalog
+        last = None
+        try:
+            while True:
+                sig = (self.library.version, catalog.mtime())
+                if last is not None and sig != last:
+                    for q in list(self._subs):
+                        q.put_nowait({"type": "catalog_changed"})
+                last = sig
+                await asyncio.sleep(POLL_SECONDS)
+        except asyncio.CancelledError:
+            pass

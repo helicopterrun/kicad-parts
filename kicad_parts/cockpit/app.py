@@ -15,8 +15,9 @@ from fastapi.staticfiles import StaticFiles
 
 from .registry import BoardRegistry
 from .boardstate import BoardStatePool
-from .sse import EventBroker
-from .routers import board, boards, events
+from .libstate import LibraryState
+from .sse import EventBroker, LibraryBroker
+from .routers import board, boards, events, library
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -25,15 +26,18 @@ def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.broker = EventBroker(app.state.registry, app.state.pool)
+        app.state.libbroker = LibraryBroker(app.state.library)
         yield
 
     app = FastAPI(title="KiCad Cockpit", lifespan=lifespan,
                   docs_url="/api/docs", openapi_url="/api/openapi.json")
     app.state.registry = BoardRegistry()
     app.state.pool = BoardStatePool(app.state.registry)
+    app.state.library = LibraryState()
 
     app.include_router(boards.router)
     app.include_router(board.router)
+    app.include_router(library.router)
     app.include_router(events.router)
 
     if STATIC_DIR.is_dir():

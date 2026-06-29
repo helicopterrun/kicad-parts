@@ -13,3 +13,4 @@ export async function sendJSON(url, method, body) {
   return j
 }
 export const boardUrl = (bid, path) => `/api/board/${encodeURIComponent(bid)}/${path}`
+export const libUrl = (path) => `/api/lib/${path}`

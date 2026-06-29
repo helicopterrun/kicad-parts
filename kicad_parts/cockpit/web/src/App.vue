@@ -12,7 +12,9 @@ import Pcb3dView from './components/board/Pcb3dView.vue'
 import PartsView from './components/board/PartsView.vue'
 import DatasheetsView from './components/board/DatasheetsView.vue'
 import DocView from './components/board/DocView.vue'
+import LibraryView from './components/library/LibraryView.vue'
 
+const section = ref('board')   // 'board' | 'library'
 const boards = useBoards()
 const audit = useAudit()
 const live = useLive()
@@ -70,46 +72,56 @@ onMounted(async () => {
     <!-- top bar -->
     <header class="flex items-center gap-3 flex-wrap px-4 py-2 bg-head border-b border-line sticky top-0 z-20">
       <h1 class="font-bold text-[15px] m-0">KiCad Cockpit</h1>
-      <select :value="boards.activeId || ''" @change="switchBoard($event.target.value)"
-              class="bg-[#2d2f34] border border-line rounded-md px-2 py-1 text-fg">
-        <option v-for="b in boards.boards" :key="b.id" :value="b.id">{{ b.title }}</option>
-      </select>
-      <button class="btn" @click="addBoard">+ Board</button>
-      <span v-if="audit.verdict" class="px-2.5 py-1 rounded-full font-bold"
-            :class="audit.fail ? 'bg-[#3d1717] text-err' : 'bg-[#143d28] text-ok'">
-        {{ audit.fail ? 'FAIL' : 'PASS' }} — {{ audit.verdict.err_checks }}e / {{ audit.verdict.warn_checks }}w
-      </span>
+      <div class="flex rounded-md overflow-hidden border border-line">
+        <button class="px-3 py-1" :class="section === 'board' ? 'bg-[#1e2a38] text-white' : 'text-muted'" @click="section = 'board'">Board</button>
+        <button class="px-3 py-1" :class="section === 'library' ? 'bg-[#1e2a38] text-white' : 'text-muted'" @click="section = 'library'">Library</button>
+      </div>
+      <template v-if="section === 'board'">
+        <select :value="boards.activeId || ''" @change="switchBoard($event.target.value)"
+                class="bg-[#2d2f34] border border-line rounded-md px-2 py-1 text-fg">
+          <option v-for="b in boards.boards" :key="b.id" :value="b.id">{{ b.title }}</option>
+        </select>
+        <button class="btn" @click="addBoard">+ Board</button>
+        <span v-if="audit.verdict" class="px-2.5 py-1 rounded-full font-bold"
+              :class="audit.fail ? 'bg-[#3d1717] text-err' : 'bg-[#143d28] text-ok'">
+          {{ audit.fail ? 'FAIL' : 'PASS' }} — {{ audit.verdict.err_checks }}e / {{ audit.verdict.warn_checks }}w
+        </span>
+      </template>
       <span class="flex-1"></span>
       <span class="text-xs" :class="live.connected ? 'text-ok' : 'text-muted'" title="live updates">
         ● {{ live.connected ? 'live' : '…' }}
       </span>
-      <a class="btn" :href="libUrl" target="_blank" rel="noopener">Library ↗</a>
+      <a class="btn" :href="libUrl" target="_blank" rel="noopener" title="symbol editor (kp web)">Editor ↗</a>
     </header>
 
-    <!-- tab bar -->
-    <nav class="flex gap-0.5 bg-[#101113] border-b border-line px-2 overflow-x-auto">
-      <button v-for="t in TABS" :key="t.key" @click="tab = t.key"
-              class="px-3.5 py-2 font-semibold whitespace-nowrap border-b-2"
-              :class="tab === t.key ? 'text-fg border-info' : 'text-muted border-transparent hover:text-fg'">
-        {{ t.label }}
-      </button>
-      <button v-for="(d, i) in docTabs" :key="'doc' + i" @click="tab = 'doc' + i"
-              class="px-3.5 py-2 font-semibold whitespace-nowrap border-b-2"
-              :class="tab === 'doc' + i ? 'text-fg border-info' : 'text-muted border-transparent hover:text-fg'">
-        {{ d.title }}
-      </button>
-    </nav>
+    <!-- BOARD section -->
+    <template v-if="section === 'board'">
+      <nav class="flex gap-0.5 bg-[#101113] border-b border-line px-2 overflow-x-auto">
+        <button v-for="t in TABS" :key="t.key" @click="tab = t.key"
+                class="px-3.5 py-2 font-semibold whitespace-nowrap border-b-2"
+                :class="tab === t.key ? 'text-fg border-info' : 'text-muted border-transparent hover:text-fg'">
+          {{ t.label }}
+        </button>
+        <button v-for="(d, i) in docTabs" :key="'doc' + i" @click="tab = 'doc' + i"
+                class="px-3.5 py-2 font-semibold whitespace-nowrap border-b-2"
+                :class="tab === 'doc' + i ? 'text-fg border-info' : 'text-muted border-transparent hover:text-fg'">
+          {{ d.title }}
+        </button>
+      </nav>
+      <main class="flex-1 min-h-0 overflow-hidden">
+        <template v-if="activeId">
+          <KeepAlive>
+            <DocView v-if="tab.startsWith('doc')" :key="activeId + tab" :bid="activeId" :index="Number(tab.slice(3))" />
+            <component v-else :is="current" :key="activeId + tab" :bid="activeId" />
+          </KeepAlive>
+        </template>
+        <div v-else class="p-8 text-muted">No boards found. Use “+ Board” to adopt a KiCad project.</div>
+      </main>
+    </template>
 
-    <!-- active view -->
-    <main class="flex-1 min-h-0 overflow-hidden">
-      <template v-if="activeId">
-        <KeepAlive>
-          <DocView v-if="tab.startsWith('doc')" :key="activeId + tab" :bid="activeId"
-                   :index="Number(tab.slice(3))" />
-          <component v-else :is="current" :key="activeId + tab" :bid="activeId" />
-        </KeepAlive>
-      </template>
-      <div v-else class="p-8 text-muted">No boards found. Use “+ Board” to adopt a KiCad project.</div>
+    <!-- LIBRARY section -->
+    <main v-else class="flex-1 min-h-0 overflow-hidden">
+      <LibraryView />
     </main>
   </div>
 </template>
