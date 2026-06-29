@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .registry import BoardRegistry
@@ -48,6 +48,13 @@ def create_app() -> FastAPI:
     app.include_router(events.router)
 
     if STATIC_DIR.is_dir():
+        # Serve index.html with no-cache so a rebuilt SPA is always picked up (the hashed
+        # /assets/* stay immutable-cacheable under the StaticFiles mount). Registered before
+        # the mount so "/" hits this route, not the static handler.
+        @app.get("/", include_in_schema=False)
+        def _index():
+            return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+
         app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True))
     return app
 

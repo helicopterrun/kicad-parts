@@ -40,7 +40,9 @@ const current = computed(() => TABS.find((t) => t.key === tab.value)?.comp || Au
 
 async function switchBoard(id) {
   if (!id || id === boards.activeId) return
-  await boards.setActive(id)
+  boards.activeId = id   // optimistic: keep the <select> on the new value + trigger onActive now,
+  try { await boards.setActive(id) }   // even if an SSE re-render lands during the persist round-trip
+  catch (e) { console.error('persist active board failed', e) }
 }
 async function addBoard() {
   const repo = prompt('Path to a KiCad project repo to adopt (runs kb init):')
