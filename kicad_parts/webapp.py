@@ -368,7 +368,8 @@ def _make_handler(state: _State):
             root = paths.parts_root()
             pages = dsmod._cached_or_live_pages(root, p)
             loc = dsmod._locate_pages(pages)
-            pinout = [pg for pg in loc.get("pinout", []) if pg not in dsmod._toc_pages(loc)]
+            _toc = dsmod._toc_pages(loc) | dsmod._leader_toc_pages(pages)
+            pinout = [pg for pg in loc.get("pinout", []) if pg not in _toc]
             r = dsmod.extract_pin_table(pages, pinout, q.get("package") or None)
             return self._send(200, r)
 

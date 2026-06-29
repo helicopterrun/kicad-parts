@@ -255,7 +255,8 @@ def draft_from_datasheet(query: str, package: str | None) -> tuple[dict | None, 
     except SystemExit as e:                      # _need() exits when poppler is absent
         return None, str(e)
     loc = dsmod._locate_pages(pages)
-    pinout = [p for p in loc.get("pinout", []) if p not in dsmod._toc_pages(loc)]
+    _toc = dsmod._toc_pages(loc) | dsmod._leader_toc_pages(pages)
+    pinout = [p for p in loc.get("pinout", []) if p not in _toc]
     r = dsmod.extract_pin_table(pages, pinout, package)
     r["pdf"] = str(dsmod._rel(pdf, root))
     return r, ""
