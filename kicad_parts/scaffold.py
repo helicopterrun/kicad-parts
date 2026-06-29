@@ -239,27 +239,90 @@ def _self_audit(name: str) -> list[str]:
         return [f"self-audit skipped: {e}"]
 
 
+# ── datasheet → draft pin table (reuses the kicad-bench extractor) ──────────────
+def draft_from_datasheet(query: str, package: str | None) -> tuple[dict | None, str]:
+    """Extract a DRAFT pin table from a local datasheet PDF (Datasheets/ in the parts
+    repo). Returns (result, error). result adds 'pdf'. Live-parses (poppler) since the
+    parts repo isn't ingested; falls back to a committed index if one exists."""
+    from kicad_bench import datasheet as dsmod
+    root = paths.parts_root()
+    pdfs = dsmod._resolve_pdfs(query, root)
+    if not pdfs:
+        return None, f"no datasheet PDF matches '{query}' under {root}/Datasheets/"
+    pdf = pdfs[0]
+    try:
+        pages = dsmod._cached_or_live_pages(root, pdf)
+    except SystemExit as e:                      # _need() exits when poppler is absent
+        return None, str(e)
+    loc = dsmod._locate_pages(pages)
+    pinout = [p for p in loc.get("pinout", []) if p not in dsmod._toc_pages(loc)]
+    r = dsmod.extract_pin_table(pages, pinout, package)
+    r["pdf"] = str(dsmod._rel(pdf, root))
+    return r, ""
+
+
 # ── CLI ────────────────────────────────────────────────────────────────────────
 def _run_scaffold(args) -> int:
-    spec = json.loads(Path(args.spec).read_text())
-    meta = spec.get("meta") or spec
-    pins = spec.get("pins") or []
+    if bool(args.spec) == bool(args.from_datasheet):
+        print("✗ pass exactly one of --spec or --from-datasheet")
+        return 2
+    if args.from_datasheet:
+        r, err = draft_from_datasheet(args.from_datasheet, args.package)
+        if err:
+            print(f"✗ {err}")
+            return 2
+        pins = r["pins"]
+        stem = Path(r["pdf"]).stem
+        print(f"datasheet pin draft [{r['confidence']}] · {r['pdf']}"
+              + (f" · {r['package']}" if r['package'] else "") + f" — {len(pins)} pin(s)")
+        for p in pins:
+            print(f"  {p['number']:>4}  {p['name']:<16} {p['etype']}")
+        for w in r["warnings"]:
+            print(f"  ! {w}")
+        if not pins:
+            print(f"  → view the pinout figure and build a --spec by hand:\n"
+                  f"    kb datasheet figures {args.from_datasheet} --section pinout")
+            return 1
+        meta = {"name": args.name or stem,
+                "value": args.value or args.name or stem,
+                "ref_prefix": args.ref or "U",
+                "datasheet": r["pdf"]}
+        if args.dry_run:
+            print(json.dumps({"meta": meta, "pins": pins}, indent=2, ensure_ascii=False))
+            print("  (dry-run — re-run without --dry-run to file it into the House library)")
+            return 0
+    else:
+        spec = json.loads(Path(args.spec).read_text())
+        meta = spec.get("meta") or spec
+        pins = spec.get("pins") or []
     try:
-        r = scaffold(meta, pins)
+        r2 = scaffold(meta, pins)
     except ValueError as e:
         print(f"✗ {e}")
         return 2
-    print(f"✓ scaffolded {r['lib_id']} ({r['pin_count']} pins) -> {paths.house_sym()}")
-    if r["style_issues"]:
-        for m in r["style_issues"]:
+    print(f"✓ scaffolded {r2['lib_id']} ({r2['pin_count']} pins) -> {paths.house_sym()}")
+    if r2["style_issues"]:
+        for m in r2["style_issues"]:
             print(f"  ! {m}")
         return 1
     print("  ✓ passes kb symbol-style (grid + typography)")
+    if args.from_datasheet:
+        print("  ⚠ pins are a DRAFT from the datasheet — verify every number/name/type against "
+              "the pinout figure in KiCad before using.")
     print("  → open in KiCad to beautify; the pinout/electrical type are already correct.")
     return 0
 
 
 def add_parser(sub):
-    p = sub.add_parser("scaffold", help="generate a House symbol from a pin-table JSON spec")
-    p.add_argument("--spec", required=True, help="JSON: {meta:{name,ref_prefix,value,...}, pins:[...]}")
+    p = sub.add_parser("scaffold",
+                       help="generate a House symbol from a pin-table JSON spec or a datasheet")
+    p.add_argument("--spec", help="JSON: {meta:{name,ref_prefix,value,...}, pins:[...]}")
+    p.add_argument("--from-datasheet", metavar="PART",
+                   help="seed pins from a local datasheet PDF (DRAFT — verify vs the pinout figure)")
+    p.add_argument("--package", help="pick a package column for a multi-package pin table, e.g. SO-8")
+    p.add_argument("--name", help="symbol name (default: datasheet file stem)")
+    p.add_argument("--value", help="symbol Value (default: name)")
+    p.add_argument("--ref", help="reference prefix (default: U)")
+    p.add_argument("--dry-run", action="store_true",
+                   help="with --from-datasheet: print the spec JSON; don't write the symbol")
     p.set_defaults(func=_run_scaffold)
