@@ -5,12 +5,14 @@ import { useAudit } from './stores/audit'
 import { useLive } from './stores/live'
 import { getJSON, boardUrl } from './api'
 
+import OverviewView from './components/board/OverviewView.vue'
 import AuditView from './components/board/AuditView.vue'
 import SchematicView from './components/board/SchematicView.vue'
 import Pcb2dView from './components/board/Pcb2dView.vue'
 import Pcb3dView from './components/board/Pcb3dView.vue'
 import PartsView from './components/board/PartsView.vue'
 import DatasheetsView from './components/board/DatasheetsView.vue'
+import NotesView from './components/board/NotesView.vue'
 import DocView from './components/board/DocView.vue'
 import LibraryView from './components/library/LibraryView.vue'
 
@@ -20,15 +22,17 @@ const audit = useAudit()
 const live = useLive()
 
 const TABS = [
+  { key: 'overview', label: 'Overview', comp: OverviewView },
   { key: 'audit', label: 'Audit', comp: AuditView },
   { key: 'schematic', label: 'Schematic', comp: SchematicView },
   { key: 'pcb2d', label: 'PCB 2D', comp: Pcb2dView },
   { key: 'pcb3d', label: 'PCB 3D', comp: Pcb3dView },
   { key: 'parts', label: 'Parts', comp: PartsView },
   { key: 'datasheets', label: 'Datasheets', comp: DatasheetsView },
+  { key: 'notes', label: 'Notes', comp: NotesView },
 ]
-const tab = ref('audit')
-const docTabs = ref([])
+const tab = ref('overview')
+const docTabs = ref([])   // [{ id, title, kind: 'md'|'html', ref }]
 
 // Parts → Datasheets deep-link: PartsView calls openDatasheet, DatasheetsView watches dsRequest.
 const dsRequest = ref(null)
@@ -36,7 +40,8 @@ function openDatasheet(ds, page) { dsRequest.value = { ds, page }; tab.value = '
 provide('nav', { dsRequest, openDatasheet, goTab: (k) => { tab.value = k } })
 
 const activeId = computed(() => boards.activeId)
-const current = computed(() => TABS.find((t) => t.key === tab.value)?.comp || AuditView)
+const activeDoc = computed(() => docTabs.value.find((d) => d.id === tab.value) || null)
+const current = computed(() => TABS.find((t) => t.key === tab.value)?.comp || OverviewView)
 
 async function switchBoard(id) {
   if (!id || id === boards.activeId) return
@@ -52,11 +57,11 @@ async function addBoard() {
 
 async function onActive(bid) {
   if (!bid) return
-  tab.value = 'audit'
+  tab.value = 'overview'
   docTabs.value = []
   audit.load(bid)
   live.open(bid)
-  try { docTabs.value = await getJSON(boardUrl(bid, 'tabs')) } catch { /* none */ }
+  try { docTabs.value = (await getJSON(boardUrl(bid, 'docs'))).tabs } catch { /* none */ }
 }
 
 watch(activeId, (b) => onActive(b))
@@ -83,8 +88,8 @@ onMounted(async () => {
           <option v-for="b in boards.boards" :key="b.id" :value="b.id">{{ b.title }}</option>
         </select>
         <button class="btn" @click="addBoard">+ Board</button>
-        <span v-if="audit.verdict" class="px-2.5 py-1 rounded-full font-bold"
-              :class="audit.fail ? 'bg-[#3d1717] text-err' : 'bg-[#143d28] text-ok'">
+        <span v-if="audit.verdict" class="px-2.5 py-1 rounded-full font-bold cursor-pointer"
+              :class="audit.fail ? 'bg-[#3d1717] text-err' : 'bg-[#143d28] text-ok'" @click="tab = 'audit'">
           {{ audit.fail ? 'FAIL' : 'PASS' }} — {{ audit.verdict.err_checks }}e / {{ audit.verdict.warn_checks }}w
         </span>
       </template>
@@ -102,16 +107,17 @@ onMounted(async () => {
                 :class="tab === t.key ? 'text-fg border-info' : 'text-muted border-transparent hover:text-fg'">
           {{ t.label }}
         </button>
-        <button v-for="(d, i) in docTabs" :key="'doc' + i" @click="tab = 'doc' + i"
+        <span v-if="docTabs.length" class="self-center mx-1 text-line">|</span>
+        <button v-for="d in docTabs" :key="d.id" @click="tab = d.id"
                 class="px-3.5 py-2 font-semibold whitespace-nowrap border-b-2"
-                :class="tab === 'doc' + i ? 'text-fg border-info' : 'text-muted border-transparent hover:text-fg'">
+                :class="tab === d.id ? 'text-fg border-info' : 'text-muted border-transparent hover:text-fg'">
           {{ d.title }}
         </button>
       </nav>
       <main class="flex-1 min-h-0 overflow-hidden">
         <template v-if="activeId">
           <KeepAlive>
-            <DocView v-if="tab.startsWith('doc')" :key="activeId + tab" :bid="activeId" :index="Number(tab.slice(3))" />
+            <DocView v-if="activeDoc" :key="activeId + activeDoc.id" :bid="activeId" :kind="activeDoc.kind" :dref="activeDoc.ref" />
             <component v-else :is="current" :key="activeId + tab" :bid="activeId" />
           </KeepAlive>
         </template>

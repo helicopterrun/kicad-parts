@@ -9,10 +9,12 @@ from __future__ import annotations
 import re
 import shutil
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
 
 from kicad_bench import datasheet as dsmod
 from kicad_bench.board_state import BoardState
+
+from .. import boardinfo
 
 router = APIRouter(prefix="/api/board/{bid}", tags=["board"])
 
@@ -150,3 +152,95 @@ def doc(i: int, st: BoardState = Depends(get_state)):
     if not tab.path.exists():
         raise HTTPException(404, f"guide file missing: {tab.path}")
     return Response(content=tab.path.read_bytes(), media_type="text/html; charset=utf-8")
+
+
+# ---- overview + lifecycle phase (cockpit-side board working surface) ----
+def _safe_audit(st: BoardState) -> dict | None:
+    try:
+        return st.audit(False)
+    except Exception:       # noqa: BLE001 — overview/phase must work even if audit can't run
+        return None
+
+
+def _safe_parts(st: BoardState) -> dict | None:
+    try:
+        return st.parts()
+    except Exception:       # noqa: BLE001
+        return None
+
+
+@router.get("/overview")
+def overview(st: BoardState = Depends(get_state)):
+    return boardinfo.overview(st.cfg, _safe_audit(st), _safe_parts(st))
+
+
+@router.get("/phase")
+def get_phase(st: BoardState = Depends(get_state)):
+    return boardinfo.phase(st.cfg, _safe_audit(st))
+
+
+@router.put("/phase")
+def set_phase(body: dict = Body(default={}), st: BoardState = Depends(get_state)):
+    try:
+        boardinfo.set_phase(st.cfg, (body or {}).get("phase"))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return boardinfo.phase(st.cfg, _safe_audit(st))
+
+
+# ---- design docs: merged toml-HTML tabs + auto-discovered markdown ----
+@router.get("/docs")
+def docs(st: BoardState = Depends(get_state)):
+    return {"tabs": boardinfo.doc_tabs(st.cfg)}
+
+
+@router.get("/doc-md")
+def doc_md(name: str = "", st: BoardState = Depends(get_state)):
+    try:
+        body = boardinfo.render_doc_md(st.cfg, name)
+    except ValueError as e:
+        raise HTTPException(404, str(e))
+    return Response(content=body, media_type="text/html; charset=utf-8")
+
+
+# ---- working notes ----
+@router.get("/notes")
+def get_notes(st: BoardState = Depends(get_state)):
+    return {"text": boardinfo.read_notes(st.cfg)}
+
+
+@router.put("/notes")
+def put_notes(body: dict = Body(default={}), st: BoardState = Depends(get_state)):
+    boardinfo.write_notes(st.cfg, (body or {}).get("text", ""))
+    return {"ok": True}
+
+
+# ---- TODO checklist ----
+@router.get("/todos")
+def get_todos(st: BoardState = Depends(get_state)):
+    return {"todos": boardinfo.read_todos(st.cfg)}
+
+
+@router.post("/todos")
+def add_todo(body: dict = Body(default={}), st: BoardState = Depends(get_state)):
+    try:
+        return {"todos": boardinfo.add_todo(st.cfg, (body or {}).get("text", ""))}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.patch("/todos/{tid}")
+def patch_todo(tid: int, body: dict = Body(default={}), st: BoardState = Depends(get_state)):
+    try:
+        return {"todos": boardinfo.set_todo(st.cfg, tid, done=(body or {}).get("done"),
+                                            text=(body or {}).get("text"))}
+    except ValueError as e:
+        raise HTTPException(404, str(e))
+
+
+@router.delete("/todos/{tid}")
+def delete_todo(tid: int, st: BoardState = Depends(get_state)):
+    try:
+        return {"todos": boardinfo.delete_todo(st.cfg, tid)}
+    except ValueError as e:
+        raise HTTPException(404, str(e))
