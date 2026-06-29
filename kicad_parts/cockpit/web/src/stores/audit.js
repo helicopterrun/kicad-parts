@@ -11,6 +11,7 @@ export const useAudit = defineStore('audit', {
   actions: {
     async load(bid, force = false) {
       if (!bid) return
+      if (bid !== this.bid) this.data = null   // drop the previous board's audit while the new one runs
       this.loading = true; this.error = ''
       try {
         this.data = await getJSON(boardUrl(bid, 'audit' + (force ? '?force=1' : '')))
