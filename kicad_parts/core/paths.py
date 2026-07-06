@@ -42,6 +42,11 @@ def datasheets_dir() -> Path:
     return parts_root() / "Datasheets"
 
 
+def boms_dir() -> Path:
+    """Where BOM-builder projects live, one JSON file per project (boms/<slug>.json)."""
+    return parts_root() / "boms"
+
+
 def index_dir() -> Path:
     return parts_root() / ".index"
 

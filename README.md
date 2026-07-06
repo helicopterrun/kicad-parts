@@ -99,7 +99,33 @@ added) and a one-click **→ Wishlist**. CLI: `kp standard list | add <id> | see
 | `kp sync <id> <product_root>` | append a **Library** part to a project's `approved_parts.csv` |
 | `kp init-libs --stock` / `kp register-house` | populate the global lib-tables |
 | `kp web` | launch the wizard |
+| `kp bom new/list/import/add/export` | build a Master BOM one part at a time (see below) |
+| `kp bom-web` | launch the BOM builder web app (→ http://127.0.0.1:8781) |
 | `kp verify` | headless end-to-end self-test (fully isolated) |
+
+## BOM builder
+
+Where the catalog curates reusable *parts*, the BOM builder assembles a per-board
+**Bill of Materials** — the "find a part, fill it in" workflow of a spreadsheet Master
+BOM, one line at a time.
+
+```
+kp bom-web                # → http://127.0.0.1:8781  (create a project, enrich lines in the browser)
+kp bom new "LED Driver"   # or drive it from the CLI
+kp bom import led-driver kicad-bom.csv   # seed lines from a KiCad grouped-BOM CSV
+kp bom export led-driver --format approved --out approved_parts.csv
+```
+
+- One **project per board** (the spreadsheet's Build_Config), stored as `boms/<slug>.json`
+  under the parts root (atomic writes, no database — same convention as the catalog).
+- Seed lines **manually** or by importing a **KiCad grouped-BOM CSV** (`Id, Designator,
+  Footprint, Quantity, Designation, Supplier and ref`); Part Category is inferred from the
+  designator prefix.
+- ~15 everyday fields up front, all remaining **94 Master-BOM columns** in an advanced
+  section. Quantities, costs, and buy-quantity are **computed on read** (the sheet's formulas).
+- Hand off three ways: a **94-column Master-BOM CSV** (drop-in for the spreadsheet), a
+  **12-column `approved_parts.csv`** (identical projection to `kp sync`, ready to drop into a
+  product repo), or **JSON**.
 
 ## Data model
 
