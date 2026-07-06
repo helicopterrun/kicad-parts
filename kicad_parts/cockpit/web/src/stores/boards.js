@@ -22,5 +22,14 @@ export const useBoards = defineStore('boards', {
       this.activeId = d.active
       return d
     },
+    async templates() {
+      return getJSON('/api/boards/templates')   // { templates: [...], default }
+    },
+    async scaffoldProduct({ product, boards, template }) {
+      const d = await sendJSON('/api/boards/scaffold', 'POST', { product, boards, template })
+      await this.load()
+      if (d.active) this.activeId = d.active
+      return d
+    },
   },
 })

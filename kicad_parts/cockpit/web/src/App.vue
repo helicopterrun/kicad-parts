@@ -15,8 +15,10 @@ import DatasheetsView from './components/board/DatasheetsView.vue'
 import NotesView from './components/board/NotesView.vue'
 import DocView from './components/board/DocView.vue'
 import LibraryView from './components/library/LibraryView.vue'
+import NewProductModal from './components/NewProductModal.vue'
 
 const section = ref('board')   // 'board' | 'library'
+const showNewProduct = ref(false)
 const boards = useBoards()
 const audit = useAudit()
 const live = useLive()
@@ -88,6 +90,7 @@ onMounted(async () => {
           <option v-for="b in boards.boards" :key="b.id" :value="b.id">{{ b.title }}</option>
         </select>
         <button class="btn" @click="addBoard">+ Board</button>
+        <button class="btn" @click="showNewProduct = true">+ Product</button>
         <span v-if="audit.verdict" class="px-2.5 py-1 rounded-full font-bold cursor-pointer"
               :class="audit.fail ? 'bg-[#3d1717] text-err' : 'bg-[#143d28] text-ok'" @click="tab = 'audit'">
           {{ audit.fail ? 'FAIL' : 'PASS' }} — {{ audit.verdict.err_checks }}e / {{ audit.verdict.warn_checks }}w
@@ -121,7 +124,7 @@ onMounted(async () => {
             <component v-else :is="current" :key="activeId + tab" :bid="activeId" />
           </KeepAlive>
         </template>
-        <div v-else class="p-8 text-muted">No boards found. Use “+ Board” to adopt a KiCad project.</div>
+        <div v-else class="p-8 text-muted">No boards found. Use “+ Product” to scaffold a new one, or “+ Board” to adopt an existing KiCad project.</div>
       </main>
     </template>
 
@@ -129,5 +132,7 @@ onMounted(async () => {
     <main v-else class="flex-1 min-h-0 overflow-hidden">
       <LibraryView />
     </main>
+
+    <NewProductModal v-if="showNewProduct" @close="showNewProduct = false" />
   </div>
 </template>
