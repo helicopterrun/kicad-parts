@@ -7,6 +7,12 @@ __pycache__/
 build/
 dist/
 
+# virtualenvs / test caches
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
 # lib-table backups written by `kp init-libs`/`register-house`
 *.bak
 

@@ -51,6 +51,12 @@ try:  # Phase 4
 except ImportError:
     pass
 
+try:  # BOM builder (`kp bom` + `kp bom-web`) — stdlib only
+    from . import bom as _bom_cmd
+    _TOOLS += [_bom_cmd]
+except ImportError:
+    pass
+
 try:  # cockpit (FastAPI + Vue dashboard) — optional, needs `fastapi`
     from .cockpit import app as _cockpit_cmd
     _TOOLS += [_cockpit_cmd]
