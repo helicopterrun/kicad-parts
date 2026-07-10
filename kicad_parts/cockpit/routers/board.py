@@ -105,6 +105,41 @@ def part_pins(slug: str = "", package: str = "", st: BoardState = Depends(get_st
     return r
 
 
+# ---- BOM: sch⋈pcb⋈bom assembly + value-check + alternates + pin-1 orientation ----
+_CSV = "text/csv; charset=utf-8"
+
+
+@router.get("/bom")
+def bom(st: BoardState = Depends(get_state)):
+    return st.bom()
+
+
+@router.get("/part/orient.svg")
+def orient_svg(ref: str = "", st: BoardState = Depends(get_state)):
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", ref or ""):
+        raise HTTPException(400, "bad ref")
+    svg = st.orient_svg(ref)
+    return _bytes_or_404(svg.encode() if svg else None, _SVG, f"{ref} not placed")
+
+
+@router.put("/bom/alternates")
+def put_alternates(body: dict = Body(default={}), st: BoardState = Depends(get_state)):
+    key = (body or {}).get("group", "")
+    if not key:
+        raise HTTPException(400, "missing group key")
+    alts = (body or {}).get("alternates") or []
+    if not isinstance(alts, list):
+        raise HTTPException(400, "alternates must be a list")
+    return st.set_alternates(key, alts)
+
+
+@router.get("/bom.csv")
+def bom_csv(bid: str, st: BoardState = Depends(get_state)):
+    fname = re.sub(r"[^A-Za-z0-9._-]+", "_", bid) + "-assembly-bom.csv"
+    return Response(content=st.bom_csv(), media_type=_CSV,
+                    headers={"Content-Disposition": f'attachment; filename="{fname}"'})
+
+
 # ---- datasheets ----
 @router.get("/datasheets")
 def datasheets(st: BoardState = Depends(get_state)):

@@ -1,0 +1,225 @@
+<script setup>
+import { ref, reactive, computed, watch, onMounted } from 'vue'
+import { getJSON, sendJSON, boardUrl } from '../../api'
+import { useLive } from '../../stores/live'
+
+const props = defineProps({ bid: String })
+const live = useLive()
+
+const data = ref(null)
+const err = ref('')
+const q = ref('')
+const filter = ref('all')            // all | mismatch | orient | needalts
+const expanded = reactive({})        // group -> bool
+const draft = reactive({})           // group -> { mpn, lcsc, reason }
+const busy = ref(false)
+
+async function load() {
+  if (!props.bid) return
+  try { data.value = await getJSON(boardUrl(props.bid, 'bom')); err.value = '' }
+  catch (e) { err.value = String(e); data.value = { rows: [], summary: {} } }
+}
+onMounted(load)
+watch(() => props.bid, load)
+watch(() => live.pcbMtime, load)
+watch(() => live.schMtime, load)
+
+const sum = computed(() => data.value?.summary || {})
+const rows = computed(() => {
+  const s = q.value.trim().toLowerCase()
+  return (data.value?.rows || []).filter((r) => {
+    if (filter.value === 'mismatch' && r.value_check !== 'mismatch') return false
+    if (filter.value === 'orient' && !r.orientation_sensitive) return false
+    if (filter.value === 'needalts' && r.alternates.length) return false
+    if (s) {
+      const hay = `${r.value} ${r.footprint} ${r.lcsc} ${r.mpn} ${r.designators.map((d) => d.ref).join(' ')}`
+      if (!hay.toLowerCase().includes(s)) return false
+    }
+    return true
+  })
+})
+
+const VC = {
+  match: { sym: '✓', cls: 'text-ok', label: 'match' },
+  'format-diff': { sym: '≈', cls: 'text-warn', label: 'format diff' },
+  mismatch: { sym: '✗', cls: 'text-err', label: 'mismatch' },
+}
+function toggle(g) {
+  expanded[g] = !expanded[g]
+  if (expanded[g] && !draft[g]) draft[g] = { mpn: '', lcsc: '', reason: '' }
+}
+const userAlts = (r) => r.alternates.filter((a) => a.source === 'user')
+const libAlts = (r) => r.alternates.filter((a) => a.source === 'approved')
+function orientUrl(ref) { return boardUrl(props.bid, `part/orient.svg?ref=${encodeURIComponent(ref)}`) }
+
+// ── alternates editing (persists to .cockpit/bom_alternates.json) ──
+async function saveAlts(r, list) {
+  busy.value = true
+  try { data.value = await sendJSON(boardUrl(props.bid, 'bom/alternates'), 'PUT', { group: r.group, alternates: list }) }
+  catch (e) { err.value = String(e) }
+  finally { busy.value = false }
+}
+function addAlt(r) {
+  const d = draft[r.group] || {}
+  const mpn = (d.mpn || '').trim()
+  if (!mpn) return
+  const list = [...userAlts(r).map(({ mpn, lcsc, reason }) => ({ mpn, lcsc, reason })),
+                { mpn, lcsc: (d.lcsc || '').trim(), reason: (d.reason || '').trim() }]
+  draft[r.group] = { mpn: '', lcsc: '', reason: '' }
+  saveAlts(r, list)
+}
+function removeAlt(r, mpn) {
+  saveAlts(r, userAlts(r).filter((a) => a.mpn !== mpn).map(({ mpn, lcsc, reason }) => ({ mpn, lcsc, reason })))
+}
+</script>
+
+<template>
+  <div class="h-full flex flex-col">
+    <!-- header: summary + filters + export -->
+    <div class="flex items-center gap-3 flex-wrap px-3.5 py-2 bg-head border-b border-line text-xs">
+      <span class="text-muted uppercase tracking-wider">BOM</span>
+      <span><b class="text-fg">{{ sum.parts || 0 }}</b> parts · <b class="text-fg">{{ sum.lines || 0 }}</b> lines</span>
+      <span :class="sum.value_mismatches ? 'text-err' : 'text-muted'">
+        <b>{{ sum.value_mismatches || 0 }}</b> value mismatch<span v-if="sum.sch_pcb_mismatches">
+          (<b>{{ sum.sch_pcb_mismatches }}</b> sch↔pcb)</span>
+      </span>
+      <span class="text-muted"><b class="text-warn">{{ sum.orientation_sensitive || 0 }}</b> orient-sensitive</span>
+      <span class="text-muted"><b class="text-info">{{ sum.lines_missing_alternates || 0 }}</b> need alts</span>
+      <span class="flex-1"></span>
+      <div class="flex gap-1">
+        <button v-for="f in ['all', 'mismatch', 'orient', 'needalts']" :key="f" @click="filter = f"
+                class="chip" :class="filter === f ? 'border-info text-fg' : 'text-muted'">
+          {{ { all: 'All', mismatch: 'Mismatches', orient: 'Orient', needalts: 'Need alts' }[f] }}
+        </button>
+      </div>
+      <input v-model="q" type="search" placeholder="filter…"
+             class="bg-[#2d2f34] border border-line rounded-md px-2.5 py-1.5 w-[140px]" />
+      <a :href="boardUrl(bid, 'bom.csv')" class="btn" download>Download fab BOM ↓</a>
+    </div>
+
+    <div v-if="err" class="px-3.5 py-1.5 text-err text-xs bg-[#2a1a1a] border-b border-line">{{ err }}</div>
+
+    <!-- table -->
+    <div class="flex-1 min-h-0 overflow-auto">
+      <table class="w-full text-xs border-collapse">
+        <thead class="sticky top-0 bg-panel text-muted">
+          <tr class="text-left">
+            <th class="w-6"></th>
+            <th class="px-2 py-1.5 font-medium">Value</th>
+            <th class="px-2 py-1.5 font-medium">Footprint</th>
+            <th class="px-2 py-1.5 font-medium">LCSC / MPN</th>
+            <th class="px-2 py-1.5 font-medium text-right">Qty</th>
+            <th class="px-2 py-1.5 font-medium">Designators</th>
+            <th class="px-2 py-1.5 font-medium text-center">Check</th>
+            <th class="px-2 py-1.5 font-medium text-center">Alts</th>
+          </tr>
+        </thead>
+        <tbody>
+          <template v-for="r in rows" :key="r.group">
+            <tr class="border-t border-line hover:bg-panel/60 cursor-pointer align-top"
+                @click="toggle(r.group)">
+              <td class="text-muted text-center select-none">{{ expanded[r.group] ? '▾' : '▸' }}</td>
+              <td class="px-2 py-1.5 font-semibold text-fg">
+                {{ r.value || '—' }}
+                <span v-if="r.orientation_sensitive" title="orientation-sensitive — verify pin 1">🧭</span>
+                <span v-for="m in r.missing" :key="m" class="chip border-err text-err ml-1">not in {{ m }}</span>
+              </td>
+              <td class="px-2 py-1.5 text-muted font-mono">{{ r.footprint || '—' }}</td>
+              <td class="px-2 py-1.5 text-muted">
+                <span v-if="r.lcsc" class="text-info">{{ r.lcsc }}</span>
+                <span v-if="r.mpn" class="ml-1">{{ r.mpn }}</span>
+                <span v-if="!r.lcsc && !r.mpn" class="text-err">no PN</span>
+              </td>
+              <td class="px-2 py-1.5 text-right text-fg">{{ r.qty }}</td>
+              <td class="px-2 py-1.5 text-muted font-mono max-w-[240px] truncate">
+                {{ r.designators.map((d) => d.ref).join(', ') }}
+              </td>
+              <td class="px-2 py-1.5 text-center">
+                <span :class="VC[r.value_check].cls" :title="VC[r.value_check].label">{{ VC[r.value_check].sym }}</span>
+                <span v-if="r.sch_pcb_mismatch" class="text-err" title="schematic and PCB disagree">‼</span>
+              </td>
+              <td class="px-2 py-1.5 text-center" :class="r.alternates.length ? 'text-fg' : 'text-info'">
+                {{ r.alternates.length || '+' }}
+              </td>
+            </tr>
+
+            <!-- expanded detail -->
+            <tr v-if="expanded[r.group]" :key="r.group + '-x'" class="bg-bg border-t border-line">
+              <td></td>
+              <td colspan="7" class="px-2 py-3">
+                <div class="grid gap-4" style="grid-template-columns: 1fr 1fr">
+                  <!-- per-designator value-check + orientation -->
+                  <div>
+                    <div class="text-muted uppercase tracking-wider text-[10px] mb-1.5">
+                      Per-designator · value check & placed orientation
+                    </div>
+                    <div class="flex flex-col gap-2">
+                      <div v-for="d in r.designators" :key="d.ref"
+                           class="flex gap-3 items-center border border-line rounded-md p-2 bg-panel">
+                        <img v-if="d.placed" :src="orientUrl(d.ref)" loading="lazy"
+                             class="w-[90px] h-[90px] shrink-0 rounded bg-[#0d0f14] border border-line" />
+                        <div v-else class="w-[90px] h-[90px] shrink-0 rounded bg-[#0d0f14] border border-line
+                                    flex items-center justify-center text-muted text-[10px] text-center">not on PCB</div>
+                        <div class="min-w-0">
+                          <div class="font-mono font-bold text-fg">
+                            {{ d.ref }}
+                            <span v-if="d.orientation_sensitive" class="chip border-warn text-warn ml-1">verify pin 1</span>
+                          </div>
+                          <div v-if="d.placed" class="text-muted text-[11px]">{{ d.side }} · {{ d.rot }}°</div>
+                          <table class="mt-1 text-[11px]">
+                            <tr><td class="text-muted pr-2">sch</td><td class="font-mono">{{ d.value_check.sch || '—' }}</td></tr>
+                            <tr><td class="text-muted pr-2">pcb</td><td class="font-mono">{{ d.value_check.pcb || '—' }}</td></tr>
+                            <tr><td class="text-muted pr-2">bom</td><td class="font-mono">{{ d.value_check.bom || '—' }}</td></tr>
+                          </table>
+                          <div :class="VC[d.value_check.level].cls" class="text-[11px] mt-0.5">
+                            {{ VC[d.value_check.level].sym }} {{ VC[d.value_check.level].label }}
+                            <span v-if="d.value_check.sch_pcb_mismatch" class="text-err">· sch↔pcb disagree</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- alternates -->
+                  <div>
+                    <div class="text-muted uppercase tracking-wider text-[10px] mb-1.5">
+                      Approved alternates — populated if the primary is unavailable
+                    </div>
+                    <div v-if="libAlts(r).length" class="mb-2">
+                      <div class="text-[10px] text-muted mb-1">From approved_parts.csv (library)</div>
+                      <div v-for="a in libAlts(r)" :key="a.mpn" class="flex gap-2 items-center text-[11px] py-0.5">
+                        <span class="chip border-line text-muted">lib</span>
+                        <span class="font-mono text-fg">{{ a.mpn }}</span>
+                        <span class="text-muted truncate">{{ a.reason }}</span>
+                      </div>
+                    </div>
+                    <div v-for="a in userAlts(r)" :key="a.mpn" class="flex gap-2 items-center text-[11px] py-0.5">
+                      <span class="chip border-ok text-ok">alt</span>
+                      <span class="font-mono text-fg">{{ a.mpn }}</span>
+                      <span v-if="a.lcsc" class="text-info">{{ a.lcsc }}</span>
+                      <span class="text-muted truncate flex-1">{{ a.reason }}</span>
+                      <button class="text-muted hover:text-err px-1" title="remove" @click="removeAlt(r, a.mpn)">✕</button>
+                    </div>
+                    <div v-if="!libAlts(r).length && !userAlts(r).length" class="text-muted text-[11px] mb-2">
+                      No alternates yet — add one so the fab can substitute instead of leaving this unpopulated.
+                    </div>
+                    <form class="flex gap-1.5 mt-2 flex-wrap" @submit.prevent="addAlt(r)">
+                      <input v-model="draft[r.group].mpn" placeholder="MPN"
+                             class="bg-[#2d2f34] border border-line rounded px-2 py-1 w-[130px]" />
+                      <input v-model="draft[r.group].lcsc" placeholder="LCSC (opt)"
+                             class="bg-[#2d2f34] border border-line rounded px-2 py-1 w-[90px]" />
+                      <input v-model="draft[r.group].reason" placeholder="reason (opt)"
+                             class="bg-[#2d2f34] border border-line rounded px-2 py-1 flex-1 min-w-[100px]" />
+                      <button class="btn" type="submit" :disabled="busy">Add alt</button>
+                    </form>
+                  </div>
+                </div>
+              </td>
+            </tr>
+          </template>
+          <tr v-if="!rows.length"><td colspan="8" class="text-muted text-center p-8">no BOM lines match</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</template>
