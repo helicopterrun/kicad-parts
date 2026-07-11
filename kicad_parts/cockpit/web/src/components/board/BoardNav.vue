@@ -72,8 +72,9 @@ onBeforeUnmount(() => {
 
 <template>
   <div data-boardnav class="bg-[#101113] border-b border-line">
-    <!-- DESKTOP: grouped dropdown row -->
-    <nav class="hidden md:flex items-stretch px-2 overflow-x-auto">
+    <!-- DESKTOP: grouped dropdown row (no overflow-x — it would clip the open dropdowns,
+         since overflow-x:auto forces overflow-y:auto per spec) -->
+    <nav class="hidden md:flex items-stretch px-2 flex-wrap">
       <template v-for="g in groups" :key="g.label">
         <!-- single-item group → direct button -->
         <button

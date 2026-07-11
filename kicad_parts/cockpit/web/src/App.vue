@@ -82,8 +82,8 @@ onMounted(async () => {
 <template>
   <div class="h-full flex flex-col overflow-x-hidden font-mono text-[clamp(13px,0.4vw+11.5px,14px)]">
     <!-- top bar -->
-    <header class="flex items-center gap-3 flex-wrap px-4 py-2 bg-head border-b border-line sticky top-0 z-20">
-      <h1 class="font-bold text-[15px] m-0">KiCad Cockpit</h1>
+    <header class="flex items-center gap-2 sm:gap-3 flex-wrap px-3 py-1.5 sm:px-4 sm:py-2 bg-head border-b border-line sticky top-0 z-20">
+      <h1 class="font-bold text-[13px] sm:text-[15px] m-0">KiCad Cockpit</h1>
       <div class="flex rounded-md overflow-hidden border border-line">
         <button class="px-3 py-1" :class="section === 'board' ? 'bg-[#1e2a38] text-white' : 'text-muted'" @click="section = 'board'">Board</button>
         <button class="px-3 py-1" :class="section === 'library' ? 'bg-[#1e2a38] text-white' : 'text-muted'" @click="section = 'library'">Library</button>
@@ -93,8 +93,8 @@ onMounted(async () => {
                 class="bg-[#2d2f34] border border-line rounded-md px-2 py-1 text-fg">
           <option v-for="b in boards.boards" :key="b.id" :value="b.id">{{ b.title }}</option>
         </select>
-        <button class="btn" @click="addBoard">+ Board</button>
-        <button class="btn" @click="showNewProduct = true">+ Product</button>
+        <button class="btn hidden sm:inline-flex" @click="addBoard">+ Board</button>
+        <button class="btn hidden sm:inline-flex" @click="showNewProduct = true">+ Product</button>
         <GitStatus :bid="boards.activeId" @pulled="onActive(boards.activeId)" />
         <span v-if="audit.verdict" class="px-2.5 py-1 rounded-full font-bold cursor-pointer"
               :class="audit.fail ? 'bg-[#3d1717] text-err' : 'bg-[#143d28] text-ok'" @click="tab = 'audit'">
