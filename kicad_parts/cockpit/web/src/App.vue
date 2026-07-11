@@ -16,6 +16,7 @@ import DatasheetsView from './components/board/DatasheetsView.vue'
 import NotesView from './components/board/NotesView.vue'
 import DocView from './components/board/DocView.vue'
 import LibraryView from './components/library/LibraryView.vue'
+import BoardNav from './components/board/BoardNav.vue'
 import NewProductModal from './components/NewProductModal.vue'
 
 const section = ref('board')   // 'board' | 'library'
@@ -78,7 +79,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="h-full flex flex-col font-mono text-[13px]">
+  <div class="h-full flex flex-col font-mono text-[clamp(13px,0.4vw+11.5px,14px)]">
     <!-- top bar -->
     <header class="flex items-center gap-3 flex-wrap px-4 py-2 bg-head border-b border-line sticky top-0 z-20">
       <h1 class="font-bold text-[15px] m-0">KiCad Cockpit</h1>
@@ -106,19 +107,7 @@ onMounted(async () => {
 
     <!-- BOARD section -->
     <template v-if="section === 'board'">
-      <nav class="flex gap-0.5 bg-[#101113] border-b border-line px-2 overflow-x-auto">
-        <button v-for="t in TABS" :key="t.key" @click="tab = t.key"
-                class="px-3.5 py-2 font-semibold whitespace-nowrap border-b-2"
-                :class="tab === t.key ? 'text-fg border-info' : 'text-muted border-transparent hover:text-fg'">
-          {{ t.label }}
-        </button>
-        <span v-if="docTabs.length" class="self-center mx-1 text-line">|</span>
-        <button v-for="d in docTabs" :key="d.id" @click="tab = d.id"
-                class="px-3.5 py-2 font-semibold whitespace-nowrap border-b-2"
-                :class="tab === d.id ? 'text-fg border-info' : 'text-muted border-transparent hover:text-fg'">
-          {{ d.title }}
-        </button>
-      </nav>
+      <BoardNav v-model="tab" :tabs="TABS" :doc-tabs="docTabs" />
       <main class="flex-1 min-h-0 overflow-hidden">
         <template v-if="activeId">
           <KeepAlive>
