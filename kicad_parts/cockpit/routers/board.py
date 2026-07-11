@@ -145,6 +145,20 @@ def enrich_line(body: dict = Body(default={}), st: BoardState = Depends(get_stat
     return {"result": result, **_bom_with_sourcing(st)}
 
 
+@router.post("/bom/preview")
+def preview_enrich(body: dict = Body(default={}), st: BoardState = Depends(get_state)):
+    """Enrich a candidate part (an alternate) for comparison — live, not persisted. Accepts
+    {mpn} or {lcsc}; returns the part + per-distributor offers (stock/price)."""
+    mpn = ((body or {}).get("mpn") or "").strip()
+    lcsc = ((body or {}).get("lcsc") or "").strip()
+    if not (mpn or lcsc):
+        raise HTTPException(400, "one of mpn / lcsc is required")
+    try:
+        return bomsourcing.preview(mpn, lcsc)
+    except Exception as e:  # noqa: BLE001 — surface credential/API errors to the UI
+        raise HTTPException(502, f"enrichment failed: {e}")
+
+
 @router.put("/bom/line")
 def put_line(body: dict = Body(default={}), st: BoardState = Depends(get_state)):
     """Manually set/override sourcing fields on a line (mpn, lcsc, do_not_substitute, …)."""

@@ -128,15 +128,10 @@ def export_csv(rows: list[dict]) -> str:
     return buf.getvalue()
 
 
-def enrich_line(root: Path, group: str, mpn: str = "", lcsc: str = "") -> dict:
-    """Enrich a line and commit its snapshot to the overlay.
-
-    If `mpn` is blank but an `lcsc` is given, the MPN is first resolved from the LCSC part
-    number (EasyEDA) — so a JLC BOM line can be enriched straight from its LCSC#. Then
-    DigiKey→Mouser fill the prototype sources, and the LCSC part becomes the fab offer
-    (its own price/stock). A part DigiKey/Mouser don't carry still yields an LCSC-only
-    record. Returns {found, line, live, offers, resolved_mpn}.
-    """
+def _enrich_part(mpn: str, lcsc: str):
+    """The shared enrich core: resolve LCSC→MPN if `mpn` is blank, run DigiKey→Mouser, and
+    append the LCSC fab offer. Returns (PartInfo|None, resolved_mpn). A part DigiKey/Mouser
+    don't carry still yields an LCSC-only PartInfo; nothing resolvable yields (None, "")."""
     from ..sourcing import enrich as _enrich, lcsc as lcscmod   # lazy: optional [sourcing] extra
     from ..sourcing.model import PartInfo
 
@@ -145,28 +140,50 @@ def enrich_line(root: Path, group: str, mpn: str = "", lcsc: str = "") -> dict:
     if not mpn and lcsc_data:
         mpn = lcsc_data["mpn"]
     if not mpn:
-        return {"found": False, "mpn": "", "lcsc": lcsc,
-                "reason": "no MPN given and the LCSC part number did not resolve"}
+        return None, ""
 
     info = _enrich(mpn)                                # DigiKey + Mouser (may be None)
     if info is None:
-        if not lcsc_data:                             # no distributor hit and no LCSC to fall back on
-            return {"found": False, "mpn": mpn}
-        info = PartInfo(mpn=mpn, source="LCSC",        # fab-only part: a minimal record from LCSC
+        if not lcsc_data:                             # no distributor hit and no LCSC fallback
+            return None, mpn
+        info = PartInfo(mpn=mpn, source="LCSC",        # fab-only part: a minimal LCSC record
                         manufacturer=lcsc_data.get("manufacturer", ""),
                         package=lcsc_data.get("package", ""))
-    fields = info.to_bom_fields(prefer=("DigiKey", "Mouser"))   # LCSC has its own field, not a slot
-    if lcsc_data and lcsc_data.get("offer"):
+    if lcsc_data and lcsc_data.get("offer") and not info.offer("LCSC"):
         info.offers.append(lcscmod._offer_from_dict(lcsc_data["offer"]))
+    return info, mpn
 
+
+def enrich_line(root: Path, group: str, mpn: str = "", lcsc: str = "") -> dict:
+    """Enrich a line and COMMIT its snapshot to the overlay. Accepts an MPN or an LCSC#
+    (resolved to an MPN). Returns {found, line, live, offers, resolved_mpn}."""
+    info, resolved = _enrich_part(mpn, lcsc)
+    if info is None:
+        return {"found": False, "mpn": resolved,
+                "reason": "no MPN given/resolved, or no distributor carries it"}
+    fields = info.to_bom_fields(prefer=("DigiKey", "Mouser"))   # LCSC has its own field, not a slot
     persistent = {k: v for k, v in fields.items() if k not in VOLATILE}
-    persistent["mpn"] = mpn
-    if lcsc:
-        persistent["lcsc"] = lcsc
+    persistent["mpn"] = resolved
+    if (lcsc or "").strip():
+        persistent["lcsc"] = lcsc.strip()
     persistent["enriched_at"] = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
     line = set_line(root, group, persistent)
     live = {k: fields.get(k) for k in VOLATILE if fields.get(k) is not None}
-    return {"found": True, "line": line, "live": live, "resolved_mpn": mpn,
+    return {"found": True, "line": line, "live": live, "resolved_mpn": resolved,
+            "offers": [_offer_dict(o) for o in info.offers]}
+
+
+def preview(mpn: str = "", lcsc: str = "") -> dict:
+    """Enrich a CANDIDATE part for side-by-side comparison — no persistence (an alternate
+    is a candidate; only the chosen part commits). Returns {found, resolved_mpn, part,
+    offers} where offers carry live stock/price per distributor."""
+    info, resolved = _enrich_part(mpn, lcsc)
+    if info is None:
+        return {"found": False, "mpn": (mpn or lcsc or "").strip()}
+    return {"found": True, "resolved_mpn": resolved,
+            "part": {"mpn": info.mpn, "manufacturer": info.manufacturer,
+                     "lifecycle": info.lifecycle, "package": info.package,
+                     "datasheet_url": info.datasheet_url},
             "offers": [_offer_dict(o) for o in info.offers]}
 
 
