@@ -67,8 +67,8 @@ const canPull = computed(() => s.value.is_repo && s.value.behind > 0 && !s.value
 </script>
 
 <template>
-  <div v-if="badge" class="flex items-center gap-2" :title="title">
-    <span class="text-muted whitespace-nowrap">⎇ {{ s.branch }}
+  <div v-if="badge" class="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 max-w-full" :title="title">
+    <span class="text-muted min-w-0 break-words">⎇ {{ s.branch }}
       <span class="opacity-70">· {{ s.version }}</span>
     </span>
     <span class="whitespace-nowrap font-semibold" :class="badge.cls">{{ badge.text }}</span>

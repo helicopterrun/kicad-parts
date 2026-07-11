@@ -85,6 +85,7 @@ def _to_partinfo(p: dict, mpn: str) -> PartInfo:
         description=str(desc.get("ProductDescription") or desc.get("DetailedDescription") or ""),
         datasheet_url=str(p.get("DatasheetUrl") or ""),
         product_url=str(p.get("ProductUrl") or ""),
+        image_url=str(p.get("PhotoUrl") or ""),
         lifecycle=normalize_lifecycle(str(status.get("Status") or status.get("Value") or "")),
         rohs=normalize_compliance(str(cls.get("RohsStatus") or "")),
         reach=normalize_compliance(str(cls.get("ReachStatus") or "")),

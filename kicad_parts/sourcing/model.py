@@ -90,6 +90,7 @@ class PartInfo:
     description: str = ""
     datasheet_url: str = ""
     product_url: str = ""
+    image_url: str = ""                 # distributor product photo (DigiKey PhotoUrl / Mouser ImagePath)
     package: str = ""                   # physical package (e.g. SOT-25), not the reel format
     lifecycle: str = "Unknown"
     # compliance / logistics (the BOM model has columns for all of these)
@@ -129,6 +130,7 @@ class PartInfo:
             "description": self.description,
             "datasheet_url": self.datasheet_url,
             "manufacturer_part_url": self.product_url,
+            "image_url": self.image_url,
             "package_size": self.package,
             "lifecycle_status": self.lifecycle,
             "rohs": self.rohs,
