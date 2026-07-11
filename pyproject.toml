@@ -18,6 +18,9 @@ erc = ["kicad-sch-api"]
 # stays offline; `kp cockpit` import-guards these. uvicorn/sse-starlette are usually
 # already present on the host.
 cockpit = ["fastapi", "uvicorn", "sse-starlette"]
+# Live distributor sourcing (DigiKey/Mouser enrich-by-MPN). HTTP is stdlib urllib; PyYAML
+# is only for reading secrets.yaml (env vars work without it). `pip install kicad-parts[sourcing]`.
+sourcing = ["pyyaml"]
 
 [project.scripts]
 kp = "kicad_parts.main:main"
