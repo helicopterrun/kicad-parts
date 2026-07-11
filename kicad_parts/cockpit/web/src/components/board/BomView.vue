@@ -15,7 +15,14 @@ const draft = reactive({})           // group -> { mpn, lcsc, reason }
 const enrichDraft = reactive({})     // group -> mpn being enriched
 const liveData = reactive({})        // group -> { live, offers } from the last enrich (ephemeral)
 const busy = ref(false)
-const bulk = reactive({ running: false, done: 0, total: 0, notFound: 0, failed: 0, cancel: false })
+const enriching = reactive({})       // group -> bool: per-line enrich spinner
+const enrichFlash = reactive({})     // group -> { ok, msg }: transient per-line status
+const bulk = reactive({ running: false, done: 0, total: 0, notFound: 0, failed: 0, cancel: false, current: '' })
+
+function flashEnrich(g, ok, msg) {
+  enrichFlash[g] = { ok, msg }
+  setTimeout(() => { if (enrichFlash[g]?.msg === msg) delete enrichFlash[g] }, ok ? 5000 : 8000)
+}
 
 async function load() {
   if (!props.bid) return
@@ -65,7 +72,7 @@ async function enrich(r) {
   const mpn = (enrichDraft[r.group] || '').trim()
   const lcsc = r.lcsc || ''
   if (!mpn && !lcsc) return
-  busy.value = true; err.value = ''
+  enriching[r.group] = true; delete enrichFlash[r.group]; err.value = ''
   try {
     const resp = await sendJSON(boardUrl(props.bid, 'bom/enrich'), 'POST', { group: r.group, mpn, lcsc })
     data.value = { rows: resp.rows, summary: resp.summary }
@@ -73,10 +80,12 @@ async function enrich(r) {
     if (res?.found) {
       liveData[r.group] = { live: res.live, offers: res.offers }
       if (res.resolved_mpn) enrichDraft[r.group] = res.resolved_mpn   // reflect the resolved MPN
+      const dists = (res.offers || []).map((o) => o.distributor).join(' · ') || 'catalog'
+      flashEnrich(r.group, true, `sourced · ${dists}`)
     } else {
-      err.value = res?.reason || `no result for ${mpn || ('LCSC ' + lcsc)}`
+      flashEnrich(r.group, false, res?.reason || `no result for ${mpn || ('LCSC ' + lcsc)}`)
     }
-  } catch (e) { err.value = String(e) } finally { busy.value = false }
+  } catch (e) { flashEnrich(r.group, false, String(e)) } finally { enriching[r.group] = false }
 }
 
 // ── bulk: source every unsourced line straight from its LCSC# (sequential, cancelable) ──
@@ -85,10 +94,11 @@ const unsourcedWithLcsc = computed(() =>
 async function enrichAll() {
   const targets = unsourcedWithLcsc.value
   if (!targets.length || bulk.running) return
-  Object.assign(bulk, { running: true, done: 0, total: targets.length, notFound: 0, failed: 0, cancel: false })
+  Object.assign(bulk, { running: true, done: 0, total: targets.length, notFound: 0, failed: 0, cancel: false, current: '' })
   err.value = ''
   for (const r of targets) {
     if (bulk.cancel) break
+    bulk.current = r.value || r.lcsc || r.group
     try {
       const resp = await sendJSON(boardUrl(props.bid, 'bom/enrich'), 'POST', { group: r.group, lcsc: r.lcsc })
       data.value = { rows: resp.rows, summary: resp.summary }
@@ -98,6 +108,7 @@ async function enrichAll() {
     } catch (e) { bulk.failed++ }
     bulk.done++
   }
+  bulk.current = ''
   bulk.running = false
 }
 const money = (v) => (v == null ? '—' : '$' + Number(v).toFixed(v < 1 ? 4 : 2))
@@ -208,10 +219,14 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
     </div>
 
     <!-- bulk enrichment progress -->
-    <div v-if="bulk.running || bulk.done" class="flex items-center gap-3 px-3.5 py-1.5 bg-panel border-b border-line text-xs">
-      <span class="text-muted">{{ bulk.running ? 'Sourcing from LCSC…' : 'Sourced' }}</span>
-      <div class="flex-1 max-w-[280px] h-1.5 bg-[#2d2f34] rounded-full overflow-hidden">
-        <div class="h-full bg-info transition-all" :style="{ width: (100 * bulk.done / Math.max(bulk.total, 1)) + '%' }"></div>
+    <div v-if="bulk.running || bulk.done" class="flex items-center gap-2.5 flex-wrap px-3.5 py-1.5 bg-panel border-b border-line text-xs">
+      <span v-if="bulk.running" class="inline-block w-3.5 h-3.5 border-2 border-info border-t-transparent rounded-full animate-spin"></span>
+      <span v-else class="text-ok">✓</span>
+      <span class="text-muted min-w-0 truncate max-w-[45%]">
+        {{ bulk.running ? (bulk.current ? 'Sourcing ' + bulk.current + '…' : 'Sourcing from LCSC…') : 'Sourced' }}
+      </span>
+      <div class="flex-1 min-w-[80px] max-w-[280px] h-1.5 bg-[#2d2f34] rounded-full overflow-hidden">
+        <div class="h-full bg-info transition-all duration-300" :style="{ width: (100 * bulk.done / Math.max(bulk.total, 1)) + '%' }"></div>
       </div>
       <span class="font-mono"><b class="text-fg">{{ bulk.done }}</b>/{{ bulk.total }}</span>
       <span v-if="bulk.notFound" class="text-warn">{{ bulk.notFound }} no MPN</span>
@@ -286,9 +301,17 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                     <input v-model="enrichDraft[r.group]" :placeholder="r.lcsc ? `MPN (or Enrich from ${r.lcsc})` : 'MPN to source…'"
                            @keyup.enter="enrich(r)"
                            class="bg-[#2d2f34] border border-line rounded px-2 py-1 text-xs w-[220px]" />
-                    <button class="btn" :disabled="busy || (!enrichDraft[r.group] && !r.lcsc)" @click="enrich(r)">
-                      {{ busy ? '…' : (enrichDraft[r.group] ? 'Enrich ⟳' : 'Enrich from LCSC ⟳') }}
+                    <button class="btn" :disabled="enriching[r.group] || (!enrichDraft[r.group] && !r.lcsc)" @click="enrich(r)">
+                      <template v-if="enriching[r.group]">
+                        <span class="inline-block w-3 h-3 border-2 border-info border-t-transparent rounded-full animate-spin align-[-1px] mr-1"></span>Sourcing…
+                      </template>
+                      <template v-else>{{ enrichDraft[r.group] ? 'Enrich ⟳' : 'Enrich from LCSC ⟳' }}</template>
                     </button>
+                  </div>
+                  <div v-if="enrichFlash[r.group]" class="text-[11px] mb-2 flex items-center gap-1"
+                       :class="enrichFlash[r.group].ok ? 'text-ok' : 'text-err'">
+                    <span>{{ enrichFlash[r.group].ok ? '✓' : '✗' }}</span>
+                    <span>{{ enrichFlash[r.group].msg }}</span>
                   </div>
                   <template v-if="r.sourcing?.mpn">
                     <div class="flex gap-x-4 gap-y-1 flex-wrap text-[11px] items-center">
@@ -376,8 +399,9 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                       <span class="text-muted uppercase tracking-wider text-[10px]">Approved alternates</span>
                       <span class="flex-1"></span>
                       <button v-if="r.alternates.length && (r.sourcing?.mpn || r.lcsc)"
-                              class="chip border-info text-info" :disabled="compare[r.group]?.running"
+                              class="chip border-info text-info inline-flex items-center gap-1" :disabled="compare[r.group]?.running"
                               @click="compareAll(r)">
+                        <span v-if="compare[r.group]?.running" class="inline-block w-3 h-3 border-2 border-info border-t-transparent rounded-full animate-spin"></span>
                         {{ compare[r.group]?.running ? `comparing ${compare[r.group].done}/${compare[r.group].total}…` : 'Compare stock & price ⚖' }}
                       </button>
                     </div>
