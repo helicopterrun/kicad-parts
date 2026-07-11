@@ -92,7 +92,9 @@ def get_image(mpn: str = "", lcsc: str = "") -> tuple[bytes, str] | None:
         data = http.request("GET", url, timeout=20)
     except Exception:                      # noqa: BLE001 — a bad image URL shouldn't 500 the page
         return None
-    if not data:
+    media = _sniff(data) if data else ""
+    if not media.startswith("image/"):     # HTML placeholder / hotlink block / redirect page
+        fp.write_bytes(_NEG)               # resolved but not really an image → cache negative
         return None
     fp.write_bytes(data)
-    return data, _sniff(data)
+    return data, media

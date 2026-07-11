@@ -46,7 +46,9 @@ def enrich(mpn: str, *, force: bool = False, ttl: int = cache.DEFAULT_TTL,
             "no distributor credentials configured — set digikey_* / mouser_api_key in "
             f"{config.secrets_path()} (see secrets.yaml.example)")
 
-    key = f"enrich:{mpn.lower()}:{','.join(sorted(want))}"
+    # Bump the version when the cached PartInfo shape changes so stale entries are ignored
+    # (v2: added image_url — pre-v2 entries carried no product photo).
+    key = f"enrich:v2:{mpn.lower()}:{','.join(sorted(want))}"
     if not force:
         hit = cache.get(key, ttl=ttl)
         if hit is not None:
