@@ -12,8 +12,8 @@ per project under `paths.boms_dir()` (`boms/<slug>.json`), written atomically.
 Computed columns (quantities, costs, buy qty) are derived on read, never stored —
 exactly as the spreadsheet treats them as formulas.
 
-The web UI (`kp bom-web`) lives in `bomweb.py`; the field model, exports, and
-storage here are shared by both the CLI and the web app.
+The field model, exports, and storage here back both the `kp bom` CLI and the cockpit
+BOM tab (which layers live distributor sourcing on top — see cockpit/bomsourcing.py).
 """
 from __future__ import annotations
 
@@ -666,11 +666,6 @@ def _run_export(args) -> int:
     return 0
 
 
-def _run_web(args) -> int:
-    from . import bomweb
-    return bomweb.serve(args.host, args.port)
-
-
 def add_parser(sub):
     pb = sub.add_parser("bom", help="build a Master BOM one part at a time")
     acts = pb.add_subparsers(dest="bom_action")
@@ -711,8 +706,3 @@ def add_parser(sub):
     pe.set_defaults(func=_run_export)
 
     pb.set_defaults(func=lambda a: (_run_list(a) if not a.bom_action else 0))
-
-    pw = sub.add_parser("bom-web", help="launch the BOM builder web app")
-    pw.add_argument("--host", default="127.0.0.1")
-    pw.add_argument("--port", type=int, default=8781)
-    pw.set_defaults(func=_run_web)

@@ -51,7 +51,7 @@ try:  # Phase 4
 except ImportError:
     pass
 
-try:  # BOM builder (`kp bom` + `kp bom-web`) — stdlib only
+try:  # BOM builder model + `kp bom` CLI (the UI is the cockpit BOM tab)
     from . import bom as _bom_cmd
     _TOOLS += [_bom_cmd]
 except ImportError:

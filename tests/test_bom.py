@@ -1,4 +1,4 @@
-"""Tests for the BOM builder (kicad_parts.bom + kicad_parts.bomweb).
+"""Tests for the BOM builder model (kicad_parts.bom).
 
 Sandboxed: KICAD_PARTS_ROOT points at a temp dir, so nothing here touches the real
 catalog or writes outside the tmp tree.
@@ -6,16 +6,12 @@ catalog or writes outside the tmp tree.
 from __future__ import annotations
 
 import csv
-import http.server
 import io
 import json
-import threading
-import urllib.error
-import urllib.request
 
 import pytest
 
-from kicad_parts import bom, bomweb, catalog
+from kicad_parts import bom, catalog
 
 
 @pytest.fixture()
@@ -210,65 +206,3 @@ def test_compute_quantity_check():
     assert bom.compute_fields(cfg, {"designator": "C1, C2", "qty_per_assembly": 2})["quantity_check"] == "OK"
     assert bom.compute_fields(cfg, {"designator": "C1, C2", "qty_per_assembly": 5})["quantity_check"] == "CHECK"
 
-
-# ── web app (threaded server + urllib) ───────────────────────────────────────────
-
-
-@pytest.fixture()
-def server(sandbox):
-    lock = threading.RLock()
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), bomweb._make_handler(lock))
-    t = threading.Thread(target=srv.serve_forever, daemon=True)
-    t.start()
-    base = f"http://127.0.0.1:{srv.server_address[1]}"
-    yield base
-    srv.shutdown()
-
-
-def _get(base, path):
-    with urllib.request.urlopen(base + path) as r:
-        return r.status, r.read()
-
-
-def _post(base, path, body):
-    req = urllib.request.Request(
-        base + path, data=json.dumps(body).encode(),
-        headers={"Content-Type": "application/json"}, method="POST",
-    )
-    with urllib.request.urlopen(req) as r:
-        return r.status, json.loads(r.read())
-
-
-def test_web_end_to_end(server):
-    status, page = _get(server, "/")
-    assert status == 200 and b"BOM builder" in page
-
-    status, schema = _get(server, "/api/schema")
-    assert json.loads(schema)["master_columns"] == bom.MASTER_BOM_COLUMNS
-
-    status, r = _post(server, "/api/projects", {"config": {"project_name": "Web Board", "build_quantity": 5}})
-    slug = r["slug"]
-    assert slug == "web-board"
-
-    _post(server, "/api/item", {"slug": slug, "designator": "C1", "qty_per_assembly": 2,
-                                "mpn": "ABC", "unit_cost": 0.5, "populate": "YES"})
-    status, proj = _get(server, f"/api/project?slug={slug}")
-    proj = json.loads(proj)
-    assert len(proj["items"]) == 1
-    # 2/assembly * 5 builds = 10 required; +5% default attrition -> ceil(0.5)=1 -> 11 buy.
-    assert proj["items"][0]["buy_quantity"] == 11
-
-    status, master = _get(server, f"/export/master.csv?slug={slug}")
-    assert status == 200
-    assert next(csv.reader(io.StringIO(master.decode()))) == bom.MASTER_BOM_COLUMNS
-
-
-def test_web_bad_populate_returns_400(server):
-    _post(server, "/api/projects", {"config": {"project_name": "B"}})
-    req = urllib.request.Request(
-        server + "/api/item", data=json.dumps({"slug": "b", "populate": "NOPE"}).encode(),
-        headers={"Content-Type": "application/json"}, method="POST",
-    )
-    with pytest.raises(urllib.error.HTTPError) as e:
-        urllib.request.urlopen(req)
-    assert e.value.code == 400
