@@ -131,14 +131,15 @@ def orient_svg(ref: str = "", st: BoardState = Depends(get_state)):
 
 @router.post("/bom/enrich")
 def enrich_line(body: dict = Body(default={}), st: BoardState = Depends(get_state)):
-    """Look up an MPN live (DigiKey→Mouser), persist its snapshot to the line, and return
-    the enrichment result plus the refreshed BOM."""
+    """Enrich a line live and persist its snapshot. Accepts an `mpn`, or an `lcsc` part
+    number (the MPN is resolved from it), so a JLC BOM line can be sourced from its LCSC#."""
     group = (body or {}).get("group", "")
-    mpn = (body or {}).get("mpn", "").strip()
-    if not group or not mpn:
-        raise HTTPException(400, "group and mpn are required")
+    mpn = ((body or {}).get("mpn") or "").strip()
+    lcsc = ((body or {}).get("lcsc") or "").strip()
+    if not group or not (mpn or lcsc):
+        raise HTTPException(400, "group and one of mpn / lcsc are required")
     try:
-        result = bomsourcing.enrich_line(st.cfg.root, group, mpn)
+        result = bomsourcing.enrich_line(st.cfg.root, group, mpn, lcsc)
     except Exception as e:  # noqa: BLE001 — surface credential/API errors to the UI
         raise HTTPException(502, f"enrichment failed: {e}")
     return {"result": result, **_bom_with_sourcing(st)}

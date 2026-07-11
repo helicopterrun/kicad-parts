@@ -128,21 +128,45 @@ def export_csv(rows: list[dict]) -> str:
     return buf.getvalue()
 
 
-def enrich_line(root: Path, group: str, mpn: str) -> dict:
-    """Enrich `mpn` live (DigiKey→Mouser), commit its persistent snapshot to the overlay,
-    and return {found, line, live, offers} for immediate display. Raises the engine's
-    SourcingError if no credentials are configured."""
-    from ..sourcing import enrich as _enrich          # lazy: optional [sourcing] extra
-    info = _enrich(mpn)
+def enrich_line(root: Path, group: str, mpn: str = "", lcsc: str = "") -> dict:
+    """Enrich a line and commit its snapshot to the overlay.
+
+    If `mpn` is blank but an `lcsc` is given, the MPN is first resolved from the LCSC part
+    number (EasyEDA) — so a JLC BOM line can be enriched straight from its LCSC#. Then
+    DigiKey→Mouser fill the prototype sources, and the LCSC part becomes the fab offer
+    (its own price/stock). A part DigiKey/Mouser don't carry still yields an LCSC-only
+    record. Returns {found, line, live, offers, resolved_mpn}.
+    """
+    from ..sourcing import enrich as _enrich, lcsc as lcscmod   # lazy: optional [sourcing] extra
+    from ..sourcing.model import PartInfo
+
+    mpn, lcsc = (mpn or "").strip(), (lcsc or "").strip()
+    lcsc_data = lcscmod.resolve(lcsc) if lcsc else None
+    if not mpn and lcsc_data:
+        mpn = lcsc_data["mpn"]
+    if not mpn:
+        return {"found": False, "mpn": "", "lcsc": lcsc,
+                "reason": "no MPN given and the LCSC part number did not resolve"}
+
+    info = _enrich(mpn)                                # DigiKey + Mouser (may be None)
     if info is None:
-        return {"found": False, "mpn": mpn}
-    fields = info.to_bom_fields()
+        if not lcsc_data:                             # no distributor hit and no LCSC to fall back on
+            return {"found": False, "mpn": mpn}
+        info = PartInfo(mpn=mpn, source="LCSC",        # fab-only part: a minimal record from LCSC
+                        manufacturer=lcsc_data.get("manufacturer", ""),
+                        package=lcsc_data.get("package", ""))
+    fields = info.to_bom_fields(prefer=("DigiKey", "Mouser"))   # LCSC has its own field, not a slot
+    if lcsc_data and lcsc_data.get("offer"):
+        info.offers.append(lcscmod._offer_from_dict(lcsc_data["offer"]))
+
     persistent = {k: v for k, v in fields.items() if k not in VOLATILE}
     persistent["mpn"] = mpn
+    if lcsc:
+        persistent["lcsc"] = lcsc
     persistent["enriched_at"] = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
     line = set_line(root, group, persistent)
     live = {k: fields.get(k) for k in VOLATILE if fields.get(k) is not None}
-    return {"found": True, "line": line, "live": live,
+    return {"found": True, "line": line, "live": live, "resolved_mpn": mpn,
             "offers": [_offer_dict(o) for o in info.offers]}
 
 

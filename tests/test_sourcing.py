@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from kicad_parts.sourcing import cache, config, digikey, engine, mouser
+from kicad_parts.sourcing import cache, config, digikey, engine, lcsc, mouser
 from kicad_parts.sourcing.model import Offer, PartInfo, PriceBreak, normalize_lifecycle
 
 
@@ -182,3 +182,39 @@ def test_config_reads_secrets_yaml(sandbox):
 def test_enrich_requires_credentials(sandbox):
     with pytest.raises(engine.SourcingError):
         engine.enrich("SOME-MPN")
+
+
+# ── LCSC → MPN resolution (EasyEDA), http mocked ──────────────────────────────
+EASYEDA_OK = {"success": True, "result": {
+    "title": "AP2112K-3.3TRG1",
+    "dataStr": {"head": {"c_para": {"Manufacturer Part": "AP2112K-3.3TRG1",
+                                    "Manufacturer": "DIODES(美台)", "package": "SOT-25-5"}}},
+    "lcsc": {"number": "C51118", "price": 0.2377, "stock": 2978, "min": 1,
+             "url": "https://lcsc.com/product-detail/x.html"}}}
+
+
+def test_lcsc_resolve_maps_mpn_offer_and_cleans_manufacturer(sandbox, monkeypatch):
+    monkeypatch.setattr("kicad_parts.sourcing.http.get_json", lambda url, **kw: EASYEDA_OK)
+    r = lcsc.resolve("c51118")                              # case-insensitive
+    assert r["mpn"] == "AP2112K-3.3TRG1" and r["manufacturer"] == "DIODES"   # CJK suffix stripped
+    assert r["package"] == "SOT-25-5" and r["lcsc"] == "C51118"
+    o = r["offer"]
+    assert o["distributor"] == "LCSC" and o["dpn"] == "C51118" and o["stock"] == 2978
+    assert o["price_breaks"] == [{"qty": 1, "price": 0.2377}]
+
+
+def test_lcsc_resolve_miss_and_malformed(sandbox, monkeypatch):
+    monkeypatch.setattr("kicad_parts.sourcing.http.get_json",
+                        lambda url, **kw: {"success": False, "code": 404})
+    assert lcsc.resolve("C7437410") is None                # EasyEDA 404 → miss
+    assert lcsc.resolve("not-an-lcsc") is None             # malformed → no request, None
+
+
+def test_lcsc_resolve_caches_hits_and_misses(sandbox, monkeypatch):
+    calls = {"n": 0}
+    def fake(url, **kw):
+        calls["n"] += 1
+        return EASYEDA_OK
+    monkeypatch.setattr("kicad_parts.sourcing.http.get_json", fake)
+    lcsc.resolve("C51118"); lcsc.resolve("C51118")
+    assert calls["n"] == 1                                  # second call served from cache

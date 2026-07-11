@@ -56,16 +56,22 @@ function toggle(g) {
   }
 }
 
-// ── live distributor enrichment (DigiKey → Mouser) ──
+// ── live enrichment: resolve MPN from LCSC (if blank) then DigiKey → Mouser + LCSC ──
 async function enrich(r) {
   const mpn = (enrichDraft[r.group] || '').trim()
-  if (!mpn) return
+  const lcsc = r.lcsc || ''
+  if (!mpn && !lcsc) return
   busy.value = true; err.value = ''
   try {
-    const resp = await sendJSON(boardUrl(props.bid, 'bom/enrich'), 'POST', { group: r.group, mpn })
+    const resp = await sendJSON(boardUrl(props.bid, 'bom/enrich'), 'POST', { group: r.group, mpn, lcsc })
     data.value = { rows: resp.rows, summary: resp.summary }
-    if (resp.result?.found) liveData[r.group] = { live: resp.result.live, offers: resp.result.offers }
-    else err.value = `no distributor result for ${mpn}`
+    const res = resp.result
+    if (res?.found) {
+      liveData[r.group] = { live: res.live, offers: res.offers }
+      if (res.resolved_mpn) enrichDraft[r.group] = res.resolved_mpn   // reflect the resolved MPN
+    } else {
+      err.value = res?.reason || `no result for ${mpn || ('LCSC ' + lcsc)}`
+    }
   } catch (e) { err.value = String(e) } finally { busy.value = false }
 }
 const money = (v) => (v == null ? '—' : '$' + Number(v).toFixed(v < 1 ? 4 : 2))
@@ -80,6 +86,8 @@ function fallbackOffers(r) {
     out.push({ distributor: s.preferred_distributor, dpn: s.preferred_dpn, url: s.distributor_url })
   if (s.distributor_2)
     out.push({ distributor: s.distributor_2, dpn: s.dpn_2, url: s.distributor_2_url })
+  if (s.lcsc || r.lcsc)
+    out.push({ distributor: 'LCSC', dpn: s.lcsc || r.lcsc })
   return out
 }
 const userAlts = (r) => r.alternates.filter((a) => a.source === 'user')
@@ -186,9 +194,12 @@ function removeAlt(r, mpn) {
                   <div class="flex items-center gap-2 flex-wrap mb-2">
                     <span class="text-muted uppercase tracking-wider text-[10px]">Sourcing</span>
                     <span class="flex-1"></span>
-                    <input v-model="enrichDraft[r.group]" placeholder="MPN to source…" @keyup.enter="enrich(r)"
-                           class="bg-[#2d2f34] border border-line rounded px-2 py-1 text-xs w-[190px]" />
-                    <button class="btn" :disabled="busy" @click="enrich(r)">{{ busy ? '…' : 'Enrich ⟳' }}</button>
+                    <input v-model="enrichDraft[r.group]" :placeholder="r.lcsc ? `MPN (or Enrich from ${r.lcsc})` : 'MPN to source…'"
+                           @keyup.enter="enrich(r)"
+                           class="bg-[#2d2f34] border border-line rounded px-2 py-1 text-xs w-[220px]" />
+                    <button class="btn" :disabled="busy || (!enrichDraft[r.group] && !r.lcsc)" @click="enrich(r)">
+                      {{ busy ? '…' : (enrichDraft[r.group] ? 'Enrich ⟳' : 'Enrich from LCSC ⟳') }}
+                    </button>
                   </div>
                   <template v-if="r.sourcing?.mpn">
                     <div class="flex gap-x-4 gap-y-1 flex-wrap text-[11px] items-baseline">
@@ -229,7 +240,9 @@ function removeAlt(r, mpn) {
                     </div>
                   </template>
                   <div v-else class="text-muted text-[11px]">
-                    Not sourced yet — enter the MPN and Enrich to pull live DigiKey/Mouser data.
+                    Not sourced yet —
+                    <template v-if="r.lcsc">Enrich to resolve the MPN from <span class="text-info">{{ r.lcsc }}</span> and pull live DigiKey/Mouser + LCSC data.</template>
+                    <template v-else>enter the MPN and Enrich to pull live DigiKey/Mouser data.</template>
                   </div>
                 </div>
 
