@@ -212,9 +212,9 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
 
     <div v-if="err" class="px-3.5 py-1.5 text-err text-xs bg-[#2a1a1a] border-b border-line">{{ err }}</div>
 
-    <!-- table -->
-    <div class="flex-1 min-h-0 overflow-auto">
-      <table class="w-full text-xs border-collapse">
+    <!-- table — collapses to stacked cards on narrow panels (container query, not viewport) -->
+    <div class="flex-1 min-h-0 overflow-auto [container-type:inline-size]">
+      <table class="bom-table w-full text-xs border-collapse">
         <thead class="sticky top-0 bg-panel text-muted">
           <tr class="text-left">
             <th class="w-6"></th>
@@ -229,37 +229,38 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
         </thead>
         <tbody>
           <template v-for="r in rows" :key="r.group">
-            <tr class="border-t border-line hover:bg-panel/60 cursor-pointer align-top"
+            <tr class="bom-row border-t border-line hover:bg-panel/60 cursor-pointer align-top"
                 @click="toggle(r.group)">
-              <td class="text-muted text-center select-none">{{ expanded[r.group] ? '▾' : '▸' }}</td>
-              <td class="px-2 py-1.5 font-semibold text-fg">
+              <td class="caret text-muted text-center select-none">{{ expanded[r.group] ? '▾' : '▸' }}</td>
+              <td data-label="Value" class="px-2 py-1.5 font-semibold text-fg">
+                <span class="card-caret text-muted mr-1">{{ expanded[r.group] ? '▾' : '▸' }}</span>
                 {{ r.value || '—' }}
                 <span v-if="r.orientation_sensitive" title="orientation-sensitive — verify pin 1">🧭</span>
                 <span v-for="m in r.missing" :key="m" class="chip border-err text-err ml-1">not in {{ m }}</span>
               </td>
-              <td class="px-2 py-1.5 text-muted font-mono">{{ r.footprint || '—' }}</td>
-              <td class="px-2 py-1.5 text-muted">
+              <td data-label="Footprint" class="px-2 py-1.5 text-muted font-mono">{{ r.footprint || '—' }}</td>
+              <td data-label="LCSC / MPN" class="px-2 py-1.5 text-muted">
                 <span v-if="r.lcsc" class="text-info">{{ r.lcsc }}</span>
                 <span v-if="r.mpn" class="ml-1">{{ r.mpn }}</span>
                 <span v-if="!r.lcsc && !r.mpn" class="text-err">no PN</span>
               </td>
-              <td class="px-2 py-1.5 text-right text-fg">{{ r.qty }}</td>
-              <td class="px-2 py-1.5 text-muted font-mono max-w-[240px] truncate">
+              <td data-label="Qty" class="px-2 py-1.5 text-right text-fg">{{ r.qty }}</td>
+              <td data-label="Designators" class="px-2 py-1.5 text-muted font-mono max-w-[240px] truncate">
                 {{ r.designators.map((d) => d.ref).join(', ') }}
               </td>
-              <td class="px-2 py-1.5 text-center">
+              <td data-label="Check" class="px-2 py-1.5 text-center">
                 <span :class="VC[r.value_check].cls" :title="VC[r.value_check].label">{{ VC[r.value_check].sym }}</span>
                 <span v-if="r.sch_pcb_mismatch" class="text-err" title="schematic and PCB disagree">‼</span>
               </td>
-              <td class="px-2 py-1.5 text-center" :class="r.alternates.length ? 'text-fg' : 'text-info'">
+              <td data-label="Alts" class="px-2 py-1.5 text-center" :class="r.alternates.length ? 'text-fg' : 'text-info'">
                 {{ r.alternates.length || '+' }}
               </td>
             </tr>
 
             <!-- expanded detail -->
-            <tr v-if="expanded[r.group]" :key="r.group + '-x'" class="bg-bg border-t border-line">
-              <td></td>
-              <td colspan="7" class="px-2 py-3">
+            <tr v-if="expanded[r.group]" :key="r.group + '-x'" class="bom-detail bg-bg border-t border-line">
+              <td class="caret"></td>
+              <td colspan="7" class="cardfull px-2 py-3">
                 <!-- sourcing: chosen MPN + live DigiKey/Mouser enrichment -->
                 <div class="mb-4 border border-line rounded-md p-3 bg-panel">
                   <div class="flex items-center gap-2 flex-wrap mb-2">
@@ -317,7 +318,7 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                   </div>
                 </div>
 
-                <div class="grid gap-4" style="grid-template-columns: 1fr 1fr">
+                <div class="bom-2col grid gap-4" style="grid-template-columns: 1fr 1fr">
                   <!-- per-designator value-check + orientation -->
                   <div>
                     <div class="text-muted uppercase tracking-wider text-[10px] mb-1.5">
@@ -441,3 +442,38 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
     </div>
   </div>
 </template>
+
+<style scoped>
+/* The inline ▸ caret shown only in card mode (the caret column is hidden there). */
+.card-caret { display: none; }
+
+/* Below ~800px of PANEL width (not viewport — so a split/half-width desktop also gets
+   cards), the 8-column BOM table restyles into one stacked card per line, each cell a
+   labelled row. Child combinators keep this off the nested sourcing/comparison tables. */
+@container (max-width: 800px) {
+  .bom-table,
+  .bom-table > tbody,
+  .bom-table > tbody > tr,
+  .bom-table > tbody > tr > td { display: block; width: auto; }
+  .bom-table > thead { display: none; }
+  .bom-table > tbody > tr > td.caret { display: none; }
+
+  .bom-table > tbody > tr.bom-row {
+    border: 1px solid #34363b; border-radius: 8px; margin: 8px 6px; padding: 6px 10px;
+  }
+  .bom-table > tbody > tr.bom-row > td {
+    border: 0; padding: 3px 0; text-align: left;
+    white-space: normal; max-width: none; overflow: visible; text-overflow: clip;
+  }
+  .bom-table > tbody > tr.bom-row > td[data-label]::before {
+    content: attr(data-label); display: inline-block; min-width: 96px;
+    color: #8a8f98; font-weight: 500;
+  }
+  .card-caret { display: inline; }
+
+  .bom-table > tbody > tr.bom-detail { margin: -4px 6px 10px; }
+  .bom-table > tbody > tr.bom-detail > td.cardfull { padding: 4px 0 0; }
+
+  .bom-2col { grid-template-columns: 1fr !important; }
+}
+</style>

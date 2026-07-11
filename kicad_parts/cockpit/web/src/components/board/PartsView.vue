@@ -68,7 +68,7 @@ onMounted(load)
     </div>
 
     <div class="flex-1 min-h-0 overflow-auto p-3 grid gap-2.5 content-start"
-         style="grid-template-columns: repeat(auto-fill, minmax(330px, 1fr))">
+         style="grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr))">
       <div v-for="p in shown" :key="p.part"
            class="bg-panel border border-line border-l-[3px] rounded-lg px-3 py-2.5"
            :class="p.datasheet ? 'border-l-ok' : 'border-l-[#4a2a2a]'">
