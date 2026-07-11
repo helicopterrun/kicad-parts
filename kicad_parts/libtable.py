@@ -10,14 +10,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from kicad_bench.core.schparse import _LIB_ENTRY
+from kicad_bench.core import schparse
 
 from . import houselib
 from .core import paths, fsutil
 
 
 def _present_nicks(text: str) -> set[str]:
-    return {m.group(1) for m in _LIB_ENTRY.finditer(text)}
+    return set(schparse.lib_nicknames(text))
 
 
 def _merge(table: Path, kind: str, entries: list[tuple[str, str]]) -> list[str]:
