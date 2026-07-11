@@ -148,6 +148,19 @@ def orient_svg(ref: str = "", st: BoardState = Depends(get_state)):
     return _bytes_or_404(svg.encode() if svg else None, _SVG, f"{ref} not placed")
 
 
+@router.get("/part/image")
+def part_image(mpn: str = "", lcsc: str = "", st: BoardState = Depends(get_state)):
+    """Locally-cached distributor product photo for a part (by MPN or LCSC#). 404 when the
+    part has no photo or can't be resolved — the <img> just stays hidden."""
+    from ...sourcing import images   # lazy: optional [sourcing] extra
+    res = images.get_image(mpn, lcsc)
+    if not res:
+        raise HTTPException(404, "no image")
+    data, media = res
+    return Response(content=data, media_type=media,
+                    headers={"Cache-Control": "public, max-age=604800"})
+
+
 @router.post("/bom/enrich")
 def enrich_line(body: dict = Body(default={}), st: BoardState = Depends(get_state)):
     """Enrich a line live and persist its snapshot. Accepts an `mpn`, or an `lcsc` part

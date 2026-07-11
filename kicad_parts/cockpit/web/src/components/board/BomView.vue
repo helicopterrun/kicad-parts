@@ -116,6 +116,12 @@ function fallbackOffers(r) {
 const userAlts = (r) => r.alternates.filter((a) => a.source === 'user')
 const libAlts = (r) => r.alternates.filter((a) => a.source === 'approved')
 function orientUrl(ref) { return boardUrl(props.bid, `part/orient.svg?ref=${encodeURIComponent(ref)}`) }
+// Product photo for the chosen MPN (cached locally on first view; LCSC# as fallback).
+function partImg(r) {
+  const mpn = r.sourcing?.mpn || r.mpn || ''
+  return boardUrl(props.bid, `part/image?mpn=${encodeURIComponent(mpn)}&lcsc=${encodeURIComponent(r.lcsc || '')}`)
+}
+const hideImg = (e) => { e.target.style.display = 'none' }
 
 // ── alternates editing (persists to .cockpit/bom_alternates.json) ──
 async function saveAlts(r, list) {
@@ -274,7 +280,9 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                     </button>
                   </div>
                   <template v-if="r.sourcing?.mpn">
-                    <div class="flex gap-x-4 gap-y-1 flex-wrap text-[11px] items-baseline">
+                    <div class="flex gap-x-4 gap-y-1 flex-wrap text-[11px] items-center">
+                      <img :src="partImg(r)" loading="lazy" @error="hideImg" alt=""
+                           class="w-10 h-10 shrink-0 object-contain bg-white rounded border border-line" />
                       <span class="font-mono font-bold text-fg">{{ r.sourcing.mpn }}</span>
                       <span class="text-muted">{{ r.sourcing.manufacturer }}</span>
                       <span v-if="r.sourcing.package_size">📦 {{ r.sourcing.package_size }}</span>

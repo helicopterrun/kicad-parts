@@ -49,6 +49,7 @@ def _to_partinfo(p: dict, mpn: str) -> PartInfo:
         description=str(p.get("Description") or ""),
         datasheet_url=str(p.get("DataSheetUrl") or ""),
         product_url=str(p.get("ProductDetailUrl") or ""),
+        image_url=str(p.get("ImagePath") or ""),
         lifecycle=normalize_lifecycle(str(p.get("LifecycleStatus") or "")),
         rohs=normalize_compliance(str(p.get("ROHSStatus") or "")),
         source="Mouser",

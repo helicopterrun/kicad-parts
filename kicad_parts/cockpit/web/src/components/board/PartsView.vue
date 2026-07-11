@@ -30,6 +30,13 @@ const shown = computed(() => {
 function figUrl(slug, path) {
   return boardUrl(props.bid, `ds-figure.png?slug=${encodeURIComponent(slug)}&path=${encodeURIComponent(path)}`)
 }
+// Product photo (cached locally on first view). Prefer LCSC# — it resolves precisely, where
+// a bare passive value like "10uF" as an MPN would keyword-match junk.
+function partImg(p) {
+  const mpn = p.lcsc ? '' : (p.part || '')
+  return boardUrl(props.bid, `part/image?mpn=${encodeURIComponent(mpn)}&lcsc=${encodeURIComponent(p.lcsc || '')}`)
+}
+const hideImg = (e) => { e.target.style.display = 'none' }
 function pageThumb(ds) {
   return boardUrl(props.bid, `datasheet.png?ds=${ds.dsidx}&page=${ds.sections.pinout}`)
 }
@@ -72,7 +79,9 @@ onMounted(load)
       <div v-for="p in shown" :key="p.part"
            class="bg-panel border border-line border-l-[3px] rounded-lg px-3 py-2.5"
            :class="p.datasheet ? 'border-l-ok' : 'border-l-[#4a2a2a]'">
-        <div class="flex gap-2 items-baseline mb-1">
+        <div class="flex gap-2 items-center mb-1">
+          <img :src="partImg(p)" loading="lazy" @error="hideImg" alt=""
+               class="w-9 h-9 shrink-0 object-contain bg-white rounded border border-line" />
           <span class="font-bold text-sm">{{ p.part }}</span>
           <span v-if="p.value" class="text-muted">{{ p.value }}</span>
           <span class="flex-1"></span>
