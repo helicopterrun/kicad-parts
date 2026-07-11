@@ -3,12 +3,25 @@
 @tailwind utilities;
 
 html, body, #app { height: 100%; margin: 0; }
-body { background: #1b1c1f; color: #d4d7dd; }
+body { background: #1b1c1f; color: #d4d7dd; -webkit-text-size-adjust: 100%; }
 
 @layer components {
   .chip { @apply bg-[#2d2f34] border border-line rounded-full px-2.5 py-1 text-xs cursor-pointer hover:bg-[#383b41]; }
   .btn  { @apply bg-[#2d2f34] border border-line rounded-md px-3 py-1.5 cursor-pointer hover:bg-[#383b41] text-fg; }
   .btn-primary { @apply bg-[#1e2a38] border-info text-white; }
+}
+
+/* Touch calibration: on coarse pointers (phones, tablets) give the shared controls a
+   ~44px hit area regardless of viewport width — an iPad can be as wide as a laptop, so
+   this keys off pointer type, not a breakpoint. inline-flex centers existing content. */
+@media (pointer: coarse) {
+  .btn, .chip, select, summary {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+  /* iOS zooms the page when a focused field is under 16px — pin form controls at 16px. */
+  input, select, textarea { font-size: 16px; }
 }
 
 /* thin dark scrollbars */
