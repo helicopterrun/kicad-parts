@@ -1,0 +1,86 @@
+"""Tests for the cockpit BOM sourcing overlay (kicad_parts.cockpit.bomsourcing).
+
+Offline: enrich_line's distributor call is monkeypatched to a fixture PartInfo, so the
+overlay/persistence/CSV logic is exercised without the network.
+"""
+from __future__ import annotations
+
+import pytest
+
+from kicad_parts.cockpit import bomsourcing
+from kicad_parts.sourcing.model import Offer, PartInfo, PriceBreak
+
+GROUP = "AP2112K-3.3|SOT-25-5"
+
+
+def _cad_rows():
+    """A CAD-derived BOM row shaped like bom_assembly.build output."""
+    return [{"group": GROUP, "value": "AP2112K-3.3", "footprint": "SOT-25-5",
+             "lcsc": "C51118", "section": "Power", "status": "Confirmed", "qty": 1,
+             "value_check": "match", "mpn": "", "alternates": [],
+             "designators": [{"ref": "U8"}]}]
+
+
+def test_set_line_drops_volatile_and_persists(tmp_path):
+    bomsourcing.set_line(tmp_path, GROUP, {"mpn": "AP2112K-3.3TRG1", "package_size": "SOT-25",
+                                           "stock": "54414", "unit_cost_1": 0.25})
+    line = bomsourcing.read(tmp_path)[GROUP]
+    assert line["mpn"] == "AP2112K-3.3TRG1" and line["package_size"] == "SOT-25"
+    assert "stock" not in line and "unit_cost_1" not in line       # volatile → not committed
+    assert (tmp_path / ".cockpit" / "bom_sourcing.json").is_file()
+
+
+def test_alternates_roundtrip_and_clear(tmp_path):
+    bomsourcing.set_alternates(tmp_path, GROUP, [{"mpn": "PRTR5V0U2X", "lcsc": "C86027", "reason": "alt"}])
+    assert bomsourcing.read(tmp_path)[GROUP]["alternates"][0]["mpn"] == "PRTR5V0U2X"
+    bomsourcing.set_alternates(tmp_path, GROUP, [])                 # clear → line dropped
+    assert GROUP not in bomsourcing.read(tmp_path)
+
+
+def test_overlay_attaches_sourcing_without_mutating_input(tmp_path):
+    bomsourcing.set_line(tmp_path, GROUP, {"mpn": "AP2112K-3.3TRG1", "manufacturer": "Diodes"})
+    bomsourcing.set_alternates(tmp_path, GROUP, [{"mpn": "ALT1"}])
+    rows = _cad_rows()
+    out = bomsourcing.overlay(rows, tmp_path)
+    assert out[0]["sourcing"]["mpn"] == "AP2112K-3.3TRG1" and out[0]["mpn"] == "AP2112K-3.3TRG1"
+    assert [a["mpn"] for a in out[0]["alternates"]] == ["ALT1"]
+    assert rows[0].get("sourcing") is None and rows[0]["mpn"] == ""  # input untouched (deep copy)
+    assert bomsourcing.summarize(out) == {"sourced_lines": 1, "unsourced_lines": 0}
+
+
+def test_export_csv_merges_cad_and_sourcing(tmp_path):
+    bomsourcing.set_line(tmp_path, GROUP, {"mpn": "AP2112K-3.3TRG1", "manufacturer": "Diodes",
+                                           "preferred_distributor": "DigiKey",
+                                           "preferred_dpn": "AP2112K-3.3TRG1DICT-ND",
+                                           "package_size": "SOT-25", "lifecycle_status": "Active",
+                                           "rohs": "Y"})
+    bomsourcing.set_alternates(tmp_path, GROUP, [{"mpn": "ALT1"}, {"mpn": "ALT2"}])
+    csv_text = bomsourcing.export_csv(bomsourcing.overlay(_cad_rows(), tmp_path))
+    header, row = csv_text.splitlines()
+    assert "Preferred Distributor" in header and "Approved Alternates" in header
+    # designator + MPN + fab LCSC + prototype DPN + alternates all present on one line
+    for token in ("U8", "AP2112K-3.3TRG1", "C51118", "DigiKey", "SOT-25", "ALT1; ALT2"):
+        assert token in row
+
+
+def test_enrich_line_persists_snapshot_and_returns_live(tmp_path, monkeypatch):
+    info = PartInfo(
+        mpn="AP2112K-3.3TRG1", manufacturer="Diodes Incorporated", package="SOT-25",
+        lifecycle="Active", rohs="Y", source="DigiKey",
+        offers=[Offer("DigiKey", dpn="AP2112K-3.3TRG1DICT-ND", stock=54414,
+                      price_breaks=[PriceBreak(1, 0.25), PriceBreak(100, 0.1296)])])
+    monkeypatch.setattr("kicad_parts.sourcing.enrich", lambda mpn: info)
+
+    result = bomsourcing.enrich_line(tmp_path, GROUP, "AP2112K-3.3TRG1")
+    assert result["found"] and result["line"]["mpn"] == "AP2112K-3.3TRG1"
+    assert result["line"]["package_size"] == "SOT-25" and result["line"]["lifecycle_status"] == "Active"
+    assert "enriched_at" in result["line"]
+    # volatile data comes back live but is NOT written to the committed overlay
+    assert result["live"]["stock"] == "54414" and "stock" not in bomsourcing.read(tmp_path)[GROUP]
+    assert result["offers"][0]["distributor"] == "DigiKey" and result["offers"][0]["price_1"] == 0.25
+
+
+def test_enrich_line_not_found(tmp_path, monkeypatch):
+    monkeypatch.setattr("kicad_parts.sourcing.enrich", lambda mpn: None)
+    assert bomsourcing.enrich_line(tmp_path, GROUP, "NOPE")["found"] is False
+    assert GROUP not in bomsourcing.read(tmp_path)                  # nothing persisted

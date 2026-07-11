@@ -14,7 +14,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
 from kicad_bench import datasheet as dsmod
 from kicad_bench.board_state import BoardState
 
-from .. import boardinfo
+from .. import boardinfo, bomsourcing
 
 router = APIRouter(prefix="/api/board/{bid}", tags=["board"])
 
@@ -109,9 +109,16 @@ def part_pins(slug: str = "", package: str = "", st: BoardState = Depends(get_st
 _CSV = "text/csv; charset=utf-8"
 
 
+def _bom_with_sourcing(st: BoardState) -> dict:
+    """CAD-derived BOM (cached) + the committed per-line sourcing overlay."""
+    data = st.bom()
+    rows = bomsourcing.overlay(data["rows"], st.cfg.root)
+    return {"rows": rows, "summary": {**data["summary"], **bomsourcing.summarize(rows)}}
+
+
 @router.get("/bom")
 def bom(st: BoardState = Depends(get_state)):
-    return st.bom()
+    return _bom_with_sourcing(st)
 
 
 @router.get("/part/orient.svg")
@@ -122,6 +129,32 @@ def orient_svg(ref: str = "", st: BoardState = Depends(get_state)):
     return _bytes_or_404(svg.encode() if svg else None, _SVG, f"{ref} not placed")
 
 
+@router.post("/bom/enrich")
+def enrich_line(body: dict = Body(default={}), st: BoardState = Depends(get_state)):
+    """Look up an MPN live (DigiKey→Mouser), persist its snapshot to the line, and return
+    the enrichment result plus the refreshed BOM."""
+    group = (body or {}).get("group", "")
+    mpn = (body or {}).get("mpn", "").strip()
+    if not group or not mpn:
+        raise HTTPException(400, "group and mpn are required")
+    try:
+        result = bomsourcing.enrich_line(st.cfg.root, group, mpn)
+    except Exception as e:  # noqa: BLE001 — surface credential/API errors to the UI
+        raise HTTPException(502, f"enrichment failed: {e}")
+    return {"result": result, **_bom_with_sourcing(st)}
+
+
+@router.put("/bom/line")
+def put_line(body: dict = Body(default={}), st: BoardState = Depends(get_state)):
+    """Manually set/override sourcing fields on a line (mpn, lcsc, do_not_substitute, …)."""
+    group = (body or {}).get("group", "")
+    fields = (body or {}).get("fields") or {}
+    if not group or not isinstance(fields, dict):
+        raise HTTPException(400, "group and a fields object are required")
+    bomsourcing.set_line(st.cfg.root, group, fields)
+    return _bom_with_sourcing(st)
+
+
 @router.put("/bom/alternates")
 def put_alternates(body: dict = Body(default={}), st: BoardState = Depends(get_state)):
     key = (body or {}).get("group", "")
@@ -130,13 +163,15 @@ def put_alternates(body: dict = Body(default={}), st: BoardState = Depends(get_s
     alts = (body or {}).get("alternates") or []
     if not isinstance(alts, list):
         raise HTTPException(400, "alternates must be a list")
-    return st.set_alternates(key, alts)
+    bomsourcing.set_alternates(st.cfg.root, key, alts)
+    return _bom_with_sourcing(st)
 
 
 @router.get("/bom.csv")
 def bom_csv(bid: str, st: BoardState = Depends(get_state)):
     fname = re.sub(r"[^A-Za-z0-9._-]+", "_", bid) + "-assembly-bom.csv"
-    return Response(content=st.bom_csv(), media_type=_CSV,
+    csv_text = bomsourcing.export_csv(_bom_with_sourcing(st)["rows"])
+    return Response(content=csv_text, media_type=_CSV,
                     headers={"Content-Disposition": f'attachment; filename="{fname}"'})
 
 
