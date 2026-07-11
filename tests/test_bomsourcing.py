@@ -84,3 +84,39 @@ def test_enrich_line_not_found(tmp_path, monkeypatch):
     monkeypatch.setattr("kicad_parts.sourcing.enrich", lambda mpn: None)
     assert bomsourcing.enrich_line(tmp_path, GROUP, "NOPE")["found"] is False
     assert GROUP not in bomsourcing.read(tmp_path)                  # nothing persisted
+
+
+# ── enrich from an LCSC part number (resolve MPN first) ───────────────────────
+LCSC_DATA = {"mpn": "AP2112K-3.3TRG1", "manufacturer": "DIODES", "package": "SOT-25-5",
+             "lcsc": "C51118",
+             "offer": {"distributor": "LCSC", "dpn": "C51118", "url": "http://lcsc/x",
+                       "stock": 2978, "moq": 1, "price_breaks": [{"qty": 1, "price": 0.2377}]}}
+
+
+def test_enrich_line_resolves_mpn_from_lcsc(tmp_path, monkeypatch):
+    info = PartInfo(mpn="AP2112K-3.3TRG1", manufacturer="Diodes Incorporated", package="SOT-25",
+                    source="DigiKey",
+                    offers=[Offer("DigiKey", dpn="DK1", stock=54414, price_breaks=[PriceBreak(1, 0.25)])])
+    monkeypatch.setattr("kicad_parts.sourcing.enrich", lambda mpn: info)
+    monkeypatch.setattr("kicad_parts.sourcing.lcsc.resolve", lambda pn, **kw: LCSC_DATA)
+
+    res = bomsourcing.enrich_line(tmp_path, GROUP, "", "C51118")    # no MPN — resolve from LCSC
+    assert res["found"] and res["resolved_mpn"] == "AP2112K-3.3TRG1"
+    assert res["line"]["mpn"] == "AP2112K-3.3TRG1" and res["line"]["lcsc"] == "C51118"
+    assert [o["distributor"] for o in res["offers"]] == ["DigiKey", "LCSC"]   # prototype + fab
+
+
+def test_enrich_line_fab_only_when_distributors_miss(tmp_path, monkeypatch):
+    monkeypatch.setattr("kicad_parts.sourcing.enrich", lambda mpn: None)      # DigiKey/Mouser miss
+    monkeypatch.setattr("kicad_parts.sourcing.lcsc.resolve", lambda pn, **kw: LCSC_DATA)
+    res = bomsourcing.enrich_line(tmp_path, GROUP, "", "C51118")
+    assert res["found"] and res["line"]["mpn"] == "AP2112K-3.3TRG1"
+    assert res["line"]["manufacturer"] == "DIODES"                  # fallback from LCSC
+    assert [o["distributor"] for o in res["offers"]] == ["LCSC"]
+
+
+def test_enrich_line_lcsc_miss_is_not_found(tmp_path, monkeypatch):
+    monkeypatch.setattr("kicad_parts.sourcing.lcsc.resolve", lambda pn, **kw: None)
+    res = bomsourcing.enrich_line(tmp_path, GROUP, "", "C999")
+    assert res["found"] is False and "reason" in res
+    assert GROUP not in bomsourcing.read(tmp_path)
