@@ -12,6 +12,8 @@ const q = ref('')
 const filter = ref('all')            // all | mismatch | orient | needalts
 const expanded = reactive({})        // group -> bool
 const draft = reactive({})           // group -> { mpn, lcsc, reason }
+const enrichDraft = reactive({})     // group -> mpn being enriched
+const liveData = reactive({})        // group -> { live, offers } from the last enrich (ephemeral)
 const busy = ref(false)
 
 async function load() {
@@ -31,6 +33,7 @@ const rows = computed(() => {
     if (filter.value === 'mismatch' && r.value_check !== 'mismatch') return false
     if (filter.value === 'orient' && !r.orientation_sensitive) return false
     if (filter.value === 'needalts' && r.alternates.length) return false
+    if (filter.value === 'nosrc' && r.sourcing?.mpn) return false
     if (s) {
       const hay = `${r.value} ${r.footprint} ${r.lcsc} ${r.mpn} ${r.designators.map((d) => d.ref).join(' ')}`
       if (!hay.toLowerCase().includes(s)) return false
@@ -47,6 +50,37 @@ const VC = {
 function toggle(g) {
   expanded[g] = !expanded[g]
   if (expanded[g] && !draft[g]) draft[g] = { mpn: '', lcsc: '', reason: '' }
+  if (expanded[g] && enrichDraft[g] === undefined) {
+    const r = (data.value?.rows || []).find((x) => x.group === g)
+    enrichDraft[g] = r?.sourcing?.mpn || r?.mpn || ''
+  }
+}
+
+// ── live distributor enrichment (DigiKey → Mouser) ──
+async function enrich(r) {
+  const mpn = (enrichDraft[r.group] || '').trim()
+  if (!mpn) return
+  busy.value = true; err.value = ''
+  try {
+    const resp = await sendJSON(boardUrl(props.bid, 'bom/enrich'), 'POST', { group: r.group, mpn })
+    data.value = { rows: resp.rows, summary: resp.summary }
+    if (resp.result?.found) liveData[r.group] = { live: resp.result.live, offers: resp.result.offers }
+    else err.value = `no distributor result for ${mpn}`
+  } catch (e) { err.value = String(e) } finally { busy.value = false }
+}
+const money = (v) => (v == null ? '—' : '$' + Number(v).toFixed(v < 1 ? 4 : 2))
+const stockFmt = (v) => (v == null ? '?' : Number(v).toLocaleString())
+const LIFE = { Active: 'text-ok', NRND: 'text-warn', EOL: 'text-err', Obsolete: 'text-err' }
+
+// Committed distributor offers (no live stock/price) — shown on reload until re-enriched.
+function fallbackOffers(r) {
+  const s = r.sourcing || {}
+  const out = []
+  if (s.preferred_distributor)
+    out.push({ distributor: s.preferred_distributor, dpn: s.preferred_dpn, url: s.distributor_url })
+  if (s.distributor_2)
+    out.push({ distributor: s.distributor_2, dpn: s.dpn_2, url: s.distributor_2_url })
+  return out
 }
 const userAlts = (r) => r.alternates.filter((a) => a.source === 'user')
 const libAlts = (r) => r.alternates.filter((a) => a.source === 'approved')
@@ -84,12 +118,12 @@ function removeAlt(r, mpn) {
           (<b>{{ sum.sch_pcb_mismatches }}</b> sch↔pcb)</span>
       </span>
       <span class="text-muted"><b class="text-warn">{{ sum.orientation_sensitive || 0 }}</b> orient-sensitive</span>
-      <span class="text-muted"><b class="text-info">{{ sum.lines_missing_alternates || 0 }}</b> need alts</span>
+      <span class="text-muted"><b :class="sum.unsourced_lines ? 'text-info' : 'text-ok'">{{ sum.sourced_lines || 0 }}</b>/{{ sum.lines || 0 }} sourced</span>
       <span class="flex-1"></span>
       <div class="flex gap-1">
-        <button v-for="f in ['all', 'mismatch', 'orient', 'needalts']" :key="f" @click="filter = f"
+        <button v-for="f in ['all', 'mismatch', 'orient', 'needalts', 'nosrc']" :key="f" @click="filter = f"
                 class="chip" :class="filter === f ? 'border-info text-fg' : 'text-muted'">
-          {{ { all: 'All', mismatch: 'Mismatches', orient: 'Orient', needalts: 'Need alts' }[f] }}
+          {{ { all: 'All', mismatch: 'Mismatches', orient: 'Orient', needalts: 'Need alts', nosrc: 'Unsourced' }[f] }}
         </button>
       </div>
       <input v-model="q" type="search" placeholder="filter…"
@@ -147,6 +181,58 @@ function removeAlt(r, mpn) {
             <tr v-if="expanded[r.group]" :key="r.group + '-x'" class="bg-bg border-t border-line">
               <td></td>
               <td colspan="7" class="px-2 py-3">
+                <!-- sourcing: chosen MPN + live DigiKey/Mouser enrichment -->
+                <div class="mb-4 border border-line rounded-md p-3 bg-panel">
+                  <div class="flex items-center gap-2 flex-wrap mb-2">
+                    <span class="text-muted uppercase tracking-wider text-[10px]">Sourcing</span>
+                    <span class="flex-1"></span>
+                    <input v-model="enrichDraft[r.group]" placeholder="MPN to source…" @keyup.enter="enrich(r)"
+                           class="bg-[#2d2f34] border border-line rounded px-2 py-1 text-xs w-[190px]" />
+                    <button class="btn" :disabled="busy" @click="enrich(r)">{{ busy ? '…' : 'Enrich ⟳' }}</button>
+                  </div>
+                  <template v-if="r.sourcing?.mpn">
+                    <div class="flex gap-x-4 gap-y-1 flex-wrap text-[11px] items-baseline">
+                      <span class="font-mono font-bold text-fg">{{ r.sourcing.mpn }}</span>
+                      <span class="text-muted">{{ r.sourcing.manufacturer }}</span>
+                      <span v-if="r.sourcing.package_size">📦 {{ r.sourcing.package_size }}</span>
+                      <span v-if="r.sourcing.lifecycle_status" :class="LIFE[r.sourcing.lifecycle_status] || 'text-muted'">
+                        {{ r.sourcing.lifecycle_status }}</span>
+                      <a v-if="r.sourcing.datasheet_url" :href="r.sourcing.datasheet_url" target="_blank"
+                         class="text-info">datasheet ↗</a>
+                    </div>
+                    <div class="flex gap-x-3 flex-wrap text-[10px] text-muted mt-1">
+                      <span v-if="r.sourcing.rohs">RoHS {{ r.sourcing.rohs }}</span>
+                      <span v-if="r.sourcing.reach">REACH {{ r.sourcing.reach }}</span>
+                      <span v-if="r.sourcing.msl">MSL {{ r.sourcing.msl }}</span>
+                      <span v-if="r.sourcing.eccn">ECCN {{ r.sourcing.eccn }}</span>
+                      <span v-if="r.sourcing.hts_code">HTS {{ r.sourcing.hts_code }}</span>
+                      <span v-if="r.sourcing.country_of_origin">COO {{ r.sourcing.country_of_origin }}</span>
+                      <span v-if="r.sourcing.enriched_at">· enriched {{ r.sourcing.enriched_at.slice(0, 10) }}</span>
+                    </div>
+                    <div class="overflow-x-auto">
+                      <table class="mt-2 text-[11px]">
+                        <tr v-for="o in (liveData[r.group]?.offers || fallbackOffers(r))" :key="o.distributor"
+                            class="border-t border-line">
+                          <td class="py-0.5 pr-3"><span class="chip border-info text-info">{{ o.distributor }}</span></td>
+                          <td class="py-0.5 pr-3 font-mono">{{ o.dpn || '—' }}</td>
+                          <td class="py-0.5 pr-3 text-muted whitespace-nowrap">stock {{ stockFmt(o.stock) }}</td>
+                          <td class="py-0.5 pr-3 whitespace-nowrap">@1 {{ money(o.price_1) }}</td>
+                          <td class="py-0.5 pr-3 whitespace-nowrap">@100 {{ money(o.price_100) }}</td>
+                          <td class="py-0.5"><a v-if="o.url" :href="o.url" target="_blank" class="text-info">↗</a></td>
+                        </tr>
+                      </table>
+                    </div>
+                    <div class="text-[10px] text-muted mt-1.5">
+                      fab: <span v-if="r.lcsc" class="text-info">LCSC {{ r.lcsc }}</span>
+                      <span v-else class="text-warn">no LCSC — needed for JLC assembly</span>
+                      <span v-if="!liveData[r.group]" class="ml-1">· click Enrich for live stock/price</span>
+                    </div>
+                  </template>
+                  <div v-else class="text-muted text-[11px]">
+                    Not sourced yet — enter the MPN and Enrich to pull live DigiKey/Mouser data.
+                  </div>
+                </div>
+
                 <div class="grid gap-4" style="grid-template-columns: 1fr 1fr">
                   <!-- per-designator value-check + orientation -->
                   <div>
