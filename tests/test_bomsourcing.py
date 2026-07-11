@@ -120,3 +120,22 @@ def test_enrich_line_lcsc_miss_is_not_found(tmp_path, monkeypatch):
     res = bomsourcing.enrich_line(tmp_path, GROUP, "", "C999")
     assert res["found"] is False and "reason" in res
     assert GROUP not in bomsourcing.read(tmp_path)
+
+
+# ── preview (alternate comparison) — live, never persisted ────────────────────
+def test_preview_returns_offers_without_persisting(tmp_path, monkeypatch):
+    info = PartInfo(mpn="ALT1", manufacturer="Acme", lifecycle="Active", package="SOT-23",
+                    source="DigiKey",
+                    offers=[Offer("DigiKey", dpn="D1", stock=1000, price_breaks=[PriceBreak(1, 0.10)])])
+    monkeypatch.setattr("kicad_parts.sourcing.enrich", lambda mpn: info)
+    res = bomsourcing.preview("ALT1")
+    assert res["found"] and res["part"]["lifecycle"] == "Active" and res["part"]["package"] == "SOT-23"
+    assert res["offers"][0]["distributor"] == "DigiKey" and res["offers"][0]["stock"] == 1000
+    assert bomsourcing.read(tmp_path) == {}                 # comparison never writes the overlay
+
+
+def test_preview_resolves_lcsc_and_reports_not_found(tmp_path, monkeypatch):
+    monkeypatch.setattr("kicad_parts.sourcing.enrich", lambda mpn: None)
+    monkeypatch.setattr("kicad_parts.sourcing.lcsc.resolve", lambda pn, **kw: None)
+    assert bomsourcing.preview("", "C999")["found"] is False
+    assert bomsourcing.preview("DEAD-MPN")["found"] is False

@@ -136,6 +136,38 @@ function addAlt(r) {
 function removeAlt(r, mpn) {
   saveAlts(r, userAlts(r).filter((a) => a.mpn !== mpn).map(({ mpn, lcsc, reason }) => ({ mpn, lcsc, reason })))
 }
+
+// ── per-alternate live comparison: preview-enrich the primary + each alternate, no persist ──
+const compare = reactive({})       // group -> { running, done, total, rows:[{mpn,kind,lifecycle,offers,ds,notFound}] }
+const CMP_DISTS = ['DigiKey', 'Mouser', 'LCSC']
+const offerFor = (row, dist) => (row.offers || []).find((o) => o.distributor === dist)
+async function compareAll(r) {
+  const parts = []
+  if (r.sourcing?.mpn) parts.push({ mpn: r.sourcing.mpn, lcsc: r.lcsc, kind: 'primary' })
+  else if (r.lcsc) parts.push({ mpn: '', lcsc: r.lcsc, kind: 'primary' })
+  for (const a of r.alternates) parts.push({ mpn: a.mpn, lcsc: a.lcsc, kind: 'alt' })
+  if (parts.length < 2) return
+  compare[r.group] = { running: true, done: 0, total: parts.length, rows: [] }
+  const rows = []
+  for (const p of parts) {
+    try {
+      const resp = await sendJSON(boardUrl(props.bid, 'bom/preview'), 'POST', { mpn: p.mpn, lcsc: p.lcsc })
+      if (resp.found) rows.push({ mpn: resp.resolved_mpn || p.mpn, kind: p.kind, lifecycle: resp.part.lifecycle, offers: resp.offers, ds: resp.part.datasheet_url })
+      else rows.push({ mpn: p.mpn || p.lcsc, kind: p.kind, notFound: true })
+    } catch { rows.push({ mpn: p.mpn || p.lcsc, kind: p.kind, error: true }) }
+    compare[r.group].done++
+    compare[r.group].rows = [...rows]
+  }
+  compare[r.group].running = false
+}
+async function useAlternate(r, mpn) {        // promote an alternate to the chosen (committed) part
+  busy.value = true; err.value = ''
+  try {
+    const resp = await sendJSON(boardUrl(props.bid, 'bom/enrich'), 'POST', { group: r.group, mpn })
+    data.value = { rows: resp.rows, summary: resp.summary }
+    if (resp.result?.found) { liveData[r.group] = { live: resp.result.live, offers: resp.result.offers }; enrichDraft[r.group] = mpn }
+  } catch (e) { err.value = String(e) } finally { busy.value = false }
+}
 </script>
 
 <template>
@@ -320,8 +352,14 @@ function removeAlt(r, mpn) {
 
                   <!-- alternates -->
                   <div>
-                    <div class="text-muted uppercase tracking-wider text-[10px] mb-1.5">
-                      Approved alternates — populated if the primary is unavailable
+                    <div class="flex items-center gap-2 mb-1.5">
+                      <span class="text-muted uppercase tracking-wider text-[10px]">Approved alternates</span>
+                      <span class="flex-1"></span>
+                      <button v-if="r.alternates.length && (r.sourcing?.mpn || r.lcsc)"
+                              class="chip border-info text-info" :disabled="compare[r.group]?.running"
+                              @click="compareAll(r)">
+                        {{ compare[r.group]?.running ? `comparing ${compare[r.group].done}/${compare[r.group].total}…` : 'Compare stock & price ⚖' }}
+                      </button>
                     </div>
                     <div v-if="libAlts(r).length" class="mb-2">
                       <div class="text-[10px] text-muted mb-1">From approved_parts.csv (library)</div>
@@ -350,6 +388,48 @@ function removeAlt(r, mpn) {
                              class="bg-[#2d2f34] border border-line rounded px-2 py-1 flex-1 min-w-[100px]" />
                       <button class="btn" type="submit" :disabled="busy">Add alt</button>
                     </form>
+                  </div>
+                </div>
+
+                <!-- full-width live comparison: primary vs each alternate across distributors -->
+                <div v-if="compare[r.group]?.rows.length" class="mt-4 border border-line rounded-md p-3 bg-panel">
+                  <div class="text-muted uppercase tracking-wider text-[10px] mb-2">
+                    Live comparison — stock · unit price @1 (prototype: DigiKey/Mouser · fab: LCSC)
+                  </div>
+                  <div class="overflow-x-auto">
+                    <table class="text-[11px] w-full">
+                      <thead class="text-muted text-left">
+                        <tr>
+                          <th class="py-1 pr-3 font-medium">Part</th>
+                          <th class="py-1 pr-3 font-medium">Lifecycle</th>
+                          <th v-for="d in CMP_DISTS" :key="d" class="py-1 pr-3 font-medium">{{ d }}</th>
+                          <th></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr v-for="row in compare[r.group].rows" :key="row.mpn + row.kind" class="border-t border-line">
+                          <td class="py-1 pr-3">
+                            <span class="font-mono text-fg">{{ row.mpn }}</span>
+                            <span v-if="row.kind === 'primary'" class="chip border-info text-info ml-1">primary</span>
+                            <a v-if="row.ds" :href="row.ds" target="_blank" class="text-info ml-1">↗</a>
+                          </td>
+                          <td class="py-1 pr-3" :class="LIFE[row.lifecycle] || 'text-muted'">
+                            {{ row.notFound ? 'not found' : (row.lifecycle || '—') }}
+                          </td>
+                          <td v-for="d in CMP_DISTS" :key="d" class="py-1 pr-3 whitespace-nowrap">
+                            <template v-if="offerFor(row, d)">
+                              <span :class="offerFor(row, d).stock ? 'text-fg' : 'text-err'">{{ stockFmt(offerFor(row, d).stock) }}</span>
+                              <span class="text-muted"> · {{ money(offerFor(row, d).price_1) }}</span>
+                            </template>
+                            <span v-else class="text-muted">—</span>
+                          </td>
+                          <td class="py-1">
+                            <button v-if="row.kind === 'alt' && !row.notFound" class="chip border-ok text-ok"
+                                    :disabled="busy" @click="useAlternate(r, row.mpn)" title="make this the chosen part">use</button>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
                   </div>
                 </div>
               </td>
