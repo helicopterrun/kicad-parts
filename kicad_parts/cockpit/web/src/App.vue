@@ -17,6 +17,7 @@ import NotesView from './components/board/NotesView.vue'
 import DocView from './components/board/DocView.vue'
 import LibraryView from './components/library/LibraryView.vue'
 import BoardNav from './components/board/BoardNav.vue'
+import GitStatus from './components/board/GitStatus.vue'
 import NewProductModal from './components/NewProductModal.vue'
 
 const section = ref('board')   // 'board' | 'library'
@@ -94,6 +95,7 @@ onMounted(async () => {
         </select>
         <button class="btn" @click="addBoard">+ Board</button>
         <button class="btn" @click="showNewProduct = true">+ Product</button>
+        <GitStatus :bid="boards.activeId" @pulled="onActive(boards.activeId)" />
         <span v-if="audit.verdict" class="px-2.5 py-1 rounded-full font-bold cursor-pointer"
               :class="audit.fail ? 'bg-[#3d1717] text-err' : 'bg-[#143d28] text-ok'" @click="tab = 'audit'">
           {{ audit.fail ? 'FAIL' : 'PASS' }} — {{ audit.verdict.err_checks }}e / {{ audit.verdict.warn_checks }}w

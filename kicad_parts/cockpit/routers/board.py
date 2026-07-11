@@ -14,7 +14,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
 from kicad_bench import datasheet as dsmod
 from kicad_bench.board_state import BoardState
 
-from .. import boardinfo, bomsourcing
+from .. import boardinfo, bomsourcing, gitinfo
 
 router = APIRouter(prefix="/api/board/{bid}", tags=["board"])
 
@@ -45,6 +45,25 @@ def audit(force: bool = False, st: BoardState = Depends(get_state)):
 @router.get("/mtime")
 def mtime(st: BoardState = Depends(get_state)):
     return {"mtime": st._mtime()}
+
+
+# ---- git sync ----
+@router.get("/git")
+def git_status(st: BoardState = Depends(get_state)):
+    """Fast, network-free sync snapshot for the header (behind = as of last fetch)."""
+    return gitinfo.status(st.cfg.root)
+
+
+@router.post("/git/refresh")
+def git_refresh(st: BoardState = Depends(get_state)):
+    """`git fetch` then re-report, so 'behind' reflects the real remote."""
+    return gitinfo.refresh(st.cfg.root)
+
+
+@router.post("/git/pull")
+def git_pull(st: BoardState = Depends(get_state)):
+    """Fast-forward pull; refuses a non-ff / dirty tree instead of merging."""
+    return gitinfo.pull(st.cfg.root)
 
 
 @router.get("/tabs")
