@@ -15,6 +15,7 @@ const draft = reactive({})           // group -> { mpn, lcsc, reason }
 const enrichDraft = reactive({})     // group -> mpn being enriched
 const liveData = reactive({})        // group -> { live, offers } from the last enrich (ephemeral)
 const busy = ref(false)
+const bulk = reactive({ running: false, done: 0, total: 0, notFound: 0, failed: 0, cancel: false })
 
 async function load() {
   if (!props.bid) return
@@ -73,6 +74,28 @@ async function enrich(r) {
       err.value = res?.reason || `no result for ${mpn || ('LCSC ' + lcsc)}`
     }
   } catch (e) { err.value = String(e) } finally { busy.value = false }
+}
+
+// ── bulk: source every unsourced line straight from its LCSC# (sequential, cancelable) ──
+const unsourcedWithLcsc = computed(() =>
+  (data.value?.rows || []).filter((r) => !r.sourcing?.mpn && r.lcsc))
+async function enrichAll() {
+  const targets = unsourcedWithLcsc.value
+  if (!targets.length || bulk.running) return
+  Object.assign(bulk, { running: true, done: 0, total: targets.length, notFound: 0, failed: 0, cancel: false })
+  err.value = ''
+  for (const r of targets) {
+    if (bulk.cancel) break
+    try {
+      const resp = await sendJSON(boardUrl(props.bid, 'bom/enrich'), 'POST', { group: r.group, lcsc: r.lcsc })
+      data.value = { rows: resp.rows, summary: resp.summary }
+      const res = resp.result
+      if (res?.found) { if (res.live) liveData[r.group] = { live: res.live, offers: res.offers } }
+      else bulk.notFound++
+    } catch (e) { bulk.failed++ }
+    bulk.done++
+  }
+  bulk.running = false
 }
 const money = (v) => (v == null ? '—' : '$' + Number(v).toFixed(v < 1 ? 4 : 2))
 const stockFmt = (v) => (v == null ? '?' : Number(v).toLocaleString())
@@ -136,7 +159,23 @@ function removeAlt(r, mpn) {
       </div>
       <input v-model="q" type="search" placeholder="filter…"
              class="bg-[#2d2f34] border border-line rounded-md px-2.5 py-1.5 w-[140px]" />
+      <button v-if="!bulk.running && unsourcedWithLcsc.length" class="btn" @click="enrichAll"
+              :title="`resolve MPN + pull DigiKey/Mouser/LCSC for ${unsourcedWithLcsc.length} unsourced lines`">
+        Enrich all from LCSC ⟳ <span class="text-muted">({{ unsourcedWithLcsc.length }})</span>
+      </button>
       <a :href="boardUrl(bid, 'bom.csv')" class="btn" download>Download fab BOM ↓</a>
+    </div>
+
+    <!-- bulk enrichment progress -->
+    <div v-if="bulk.running || bulk.done" class="flex items-center gap-3 px-3.5 py-1.5 bg-panel border-b border-line text-xs">
+      <span class="text-muted">{{ bulk.running ? 'Sourcing from LCSC…' : 'Sourced' }}</span>
+      <div class="flex-1 max-w-[280px] h-1.5 bg-[#2d2f34] rounded-full overflow-hidden">
+        <div class="h-full bg-info transition-all" :style="{ width: (100 * bulk.done / Math.max(bulk.total, 1)) + '%' }"></div>
+      </div>
+      <span class="font-mono"><b class="text-fg">{{ bulk.done }}</b>/{{ bulk.total }}</span>
+      <span v-if="bulk.notFound" class="text-warn">{{ bulk.notFound }} no MPN</span>
+      <span v-if="bulk.failed" class="text-err">{{ bulk.failed }} failed</span>
+      <button v-if="bulk.running" class="chip border-err text-err" @click="bulk.cancel = true">Cancel</button>
     </div>
 
     <div v-if="err" class="px-3.5 py-1.5 text-err text-xs bg-[#2a1a1a] border-b border-line">{{ err }}</div>
