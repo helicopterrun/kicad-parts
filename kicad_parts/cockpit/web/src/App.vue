@@ -80,7 +80,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="h-full flex flex-col font-mono text-[clamp(13px,0.4vw+11.5px,14px)]">
+  <div class="h-full flex flex-col overflow-x-hidden font-mono text-[clamp(13px,0.4vw+11.5px,14px)]">
     <!-- top bar -->
     <header class="flex items-center gap-3 flex-wrap px-4 py-2 bg-head border-b border-line sticky top-0 z-20">
       <h1 class="font-bold text-[15px] m-0">KiCad Cockpit</h1>
