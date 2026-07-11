@@ -56,6 +56,9 @@ function toggle(g) {
     enrichDraft[g] = r?.sourcing?.mpn || r?.mpn || ''
   }
 }
+// Open the detail without ever collapsing — used by the Check / Alts cell buttons so a
+// click on them reliably reveals the row (rather than toggling it shut).
+function openRow(g) { if (!expanded[g]) toggle(g) }
 
 // ── live enrichment: resolve MPN from LCSC (if blank) then DigiKey → Mouser + LCSC ──
 async function enrich(r) {
@@ -255,11 +258,19 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                 {{ r.designators.map((d) => d.ref).join(', ') }}
               </td>
               <td data-label="Check" class="px-2 py-1.5 text-center">
-                <span :class="VC[r.value_check].cls" :title="VC[r.value_check].label">{{ VC[r.value_check].sym }}</span>
-                <span v-if="r.sch_pcb_mismatch" class="text-err" title="schematic and PCB disagree">‼</span>
+                <button @click.stop="openRow(r.group)" :title="VC[r.value_check].label + ' — open details'"
+                        class="inline-flex items-center justify-center min-w-[34px] min-h-[30px] text-lg leading-none rounded hover:bg-panel"
+                        :class="VC[r.value_check].cls">
+                  {{ VC[r.value_check].sym }}<span v-if="r.sch_pcb_mismatch" class="text-err text-sm" title="schematic and PCB disagree">‼</span>
+                </button>
               </td>
-              <td data-label="Alts" class="px-2 py-1.5 text-center" :class="r.alternates.length ? 'text-fg' : 'text-info'">
-                {{ r.alternates.length || '+' }}
+              <td data-label="Alts" class="px-2 py-1.5 text-center">
+                <button @click.stop="openRow(r.group)"
+                        :title="r.alternates.length ? r.alternates.length + ' alternate(s) — open' : 'add an alternate'"
+                        class="inline-flex items-center justify-center min-w-[34px] min-h-[30px] text-lg font-bold leading-none rounded hover:bg-panel"
+                        :class="r.alternates.length ? 'text-fg' : 'text-info'">
+                  {{ r.alternates.length || '+' }}
+                </button>
               </td>
             </tr>
 
