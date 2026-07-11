@@ -20,3 +20,7 @@ venv/
 # (drop this line to track them, or use git-lfs)
 Datasheets/
 house-lib/.history/
+
+# Distributor sourcing (kp source / cockpit enrichment)
+secrets.yaml
+.sourcing-cache/

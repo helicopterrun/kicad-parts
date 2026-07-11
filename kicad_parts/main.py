@@ -57,6 +57,12 @@ try:  # BOM builder (`kp bom` + `kp bom-web`) — stdlib only
 except ImportError:
     pass
 
+try:  # live distributor sourcing (`kp source`) — stdlib HTTP; PyYAML only for secrets.yaml
+    from .sourcing import cli as _sourcing_cmd
+    _TOOLS += [_sourcing_cmd]
+except ImportError:
+    pass
+
 try:  # cockpit (FastAPI + Vue dashboard) — optional, needs `fastapi`
     from .cockpit import app as _cockpit_cmd
     _TOOLS += [_cockpit_cmd]
