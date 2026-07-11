@@ -179,7 +179,7 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
 <template>
   <div class="h-full flex flex-col">
     <!-- header: summary + filters + export -->
-    <div class="flex items-center gap-3 flex-wrap px-3.5 py-2 bg-head border-b border-line text-xs">
+    <div class="flex items-center gap-2 sm:gap-3 flex-wrap px-2.5 py-1.5 sm:px-3.5 sm:py-2 bg-head border-b border-line text-xs">
       <span class="text-muted uppercase tracking-wider">BOM</span>
       <span><b class="text-fg">{{ sum.parts || 0 }}</b> parts · <b class="text-fg">{{ sum.lines || 0 }}</b> lines</span>
       <span :class="sum.value_mismatches ? 'text-err' : 'text-muted'">
@@ -456,8 +456,9 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
 .card-caret { display: none; }
 
 /* Below ~800px of PANEL width (not viewport — so a split/half-width desktop also gets
-   cards), the 8-column BOM table restyles into one stacked card per line, each cell a
-   labelled row. Child combinators keep this off the nested sourcing/comparison tables. */
+   cards), the 8-column BOM table restyles into a compact card per line: a 3-column grid
+   that packs the 7 fields into 4 tight rows so several parts fit on a phone screen.
+   Child combinators keep this off the nested sourcing/comparison tables. */
 @container (max-width: 800px) {
   .bom-table,
   .bom-table > tbody,
@@ -465,21 +466,29 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
   .bom-table > tbody > tr > td { display: block; width: auto; }
   .bom-table > thead { display: none; }
   .bom-table > tbody > tr > td.caret { display: none; }
-
-  .bom-table > tbody > tr.bom-row {
-    border: 1px solid #34363b; border-radius: 8px; margin: 8px 6px; padding: 6px 10px;
-  }
-  .bom-table > tbody > tr.bom-row > td {
-    border: 0; padding: 3px 0; text-align: left;
-    white-space: normal; max-width: none; overflow: visible; text-overflow: clip;
-  }
-  .bom-table > tbody > tr.bom-row > td[data-label]::before {
-    content: attr(data-label); display: inline-block; min-width: 96px;
-    color: #8a8f98; font-weight: 500;
-  }
   .card-caret { display: inline; }
 
-  .bom-table > tbody > tr.bom-detail { margin: -4px 6px 10px; }
+  .bom-table > tbody > tr.bom-row {
+    display: grid; grid-template-columns: 1fr auto auto; gap: 0 10px; align-items: baseline;
+    border: 1px solid #34363b; border-radius: 8px; margin: 6px; padding: 6px 10px;
+    font-size: 12.5px;
+  }
+  .bom-table > tbody > tr.bom-row > td {
+    border: 0; padding: 1px 0; text-align: left;
+    white-space: normal; max-width: none; overflow: visible;
+  }
+  /* Drop the per-cell labels in compact mode — position + colour carry the meaning. */
+  .bom-table > tbody > tr.bom-row > td[data-label]::before { content: ""; }
+  .bom-table > tbody > tr.bom-row > td[data-label="Value"]       { grid-column: 1; grid-row: 1; font-weight: 700; font-size: 14px; }
+  .bom-table > tbody > tr.bom-row > td[data-label="Check"]       { grid-column: 2; grid-row: 1; text-align: right; }
+  .bom-table > tbody > tr.bom-row > td[data-label="Qty"]         { grid-column: 3; grid-row: 1; text-align: right; }
+  .bom-table > tbody > tr.bom-row > td[data-label="Qty"]::before { content: "×"; color: #8a8f98; }
+  .bom-table > tbody > tr.bom-row > td[data-label="Footprint"]   { grid-column: 1 / -1; grid-row: 2; color: #8a8f98; }
+  .bom-table > tbody > tr.bom-row > td[data-label="LCSC / MPN"]  { grid-column: 1 / 3; grid-row: 3; }
+  .bom-table > tbody > tr.bom-row > td[data-label="Alts"]        { grid-column: 3; grid-row: 3; text-align: right; }
+  .bom-table > tbody > tr.bom-row > td[data-label="Designators"] { grid-column: 1 / -1; grid-row: 4; color: #8a8f98; font-size: 11.5px; }
+
+  .bom-table > tbody > tr.bom-detail { margin: -2px 6px 10px; }
   .bom-table > tbody > tr.bom-detail > td.cardfull { padding: 4px 0 0; }
 
   .bom-2col { grid-template-columns: 1fr !important; }

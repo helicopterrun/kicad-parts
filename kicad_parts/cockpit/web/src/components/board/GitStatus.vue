@@ -69,7 +69,7 @@ const canPull = computed(() => s.value.is_repo && s.value.behind > 0 && !s.value
 <template>
   <div v-if="badge" class="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 max-w-full" :title="title">
     <span class="text-muted min-w-0 break-words">⎇ {{ s.branch }}
-      <span class="opacity-70">· {{ s.version }}</span>
+      <span class="opacity-70 hidden sm:inline">· {{ s.version }}</span>
     </span>
     <span class="whitespace-nowrap font-semibold" :class="badge.cls">{{ badge.text }}</span>
     <button class="btn !py-0.5 !px-2 text-xs" :disabled="!!busy" @click="check">
