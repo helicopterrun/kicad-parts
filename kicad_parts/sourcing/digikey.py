@@ -10,7 +10,8 @@ from __future__ import annotations
 import time
 
 from . import cache, config, http
-from .model import Offer, PartInfo, PriceBreak, normalize_lifecycle
+from .model import (Offer, PartInfo, PriceBreak, normalize_compliance,
+                    normalize_lifecycle, normalize_msl)
 
 _BASE = "https://api.digikey.com"
 _TOKEN_URL = f"{_BASE}/v1/oauth2/token"
@@ -77,6 +78,7 @@ def _to_partinfo(p: dict, mpn: str) -> PartInfo:
     manuf = p.get("Manufacturer") or {}
     desc = p.get("Description") or {}
     status = p.get("ProductStatus") or {}
+    cls = p.get("Classifications") or {}
     info = PartInfo(
         mpn=str(p.get("ManufacturerProductNumber") or mpn),
         manufacturer=str(manuf.get("Name") or manuf.get("Value") or ""),
@@ -84,6 +86,11 @@ def _to_partinfo(p: dict, mpn: str) -> PartInfo:
         datasheet_url=str(p.get("DatasheetUrl") or ""),
         product_url=str(p.get("ProductUrl") or ""),
         lifecycle=normalize_lifecycle(str(status.get("Status") or status.get("Value") or "")),
+        rohs=normalize_compliance(str(cls.get("RohsStatus") or "")),
+        reach=normalize_compliance(str(cls.get("ReachStatus") or "")),
+        msl=normalize_msl(str(cls.get("MoistureSensitivityLevel") or "")),
+        eccn=str(cls.get("ExportControlClassNumber") or ""),
+        hts_code=str(cls.get("HtsusCode") or ""),
         source="DigiKey",
     )
     for param in p.get("Parameters") or []:
@@ -91,20 +98,22 @@ def _to_partinfo(p: dict, mpn: str) -> PartInfo:
         val = param.get("ValueText") or param.get("Value")
         if name and val:
             info.parameters[str(name)] = str(val)
+    # physical package (SOT-25) lives in the parameters, NOT the reel format (Cut Tape)
+    info.package = (info.parameters.get("Supplier Device Package")
+                    or info.parameters.get("Package / Case") or "")
 
-    variations = p.get("ProductVariations") or []
-    var = _pick_variation(variations)
+    var = _pick_variation(p.get("ProductVariations") or [])
     breaks = [PriceBreak(int(b.get("BreakQuantity") or 1), float(b.get("UnitPrice") or 0.0))
               for b in (var.get("StandardPricing") or []) if b.get("UnitPrice") is not None]
-    pkg = (var.get("PackageType") or {}).get("Name", "") if var else ""
-    info.package = str(pkg or "")
+    lead_weeks = str(p.get("ManufacturerLeadWeeks") or "").strip()
     info.offers.append(Offer(
         distributor="DigiKey",
         dpn=str(var.get("DigiKeyProductNumber") or "") if var else "",
         url=info.product_url,
         stock=_int(p.get("QuantityAvailable")),
         moq=_int(var.get("MinimumOrderQuantity")) if var else None,
-        packaging=str(pkg or ""),
+        packaging=str((var.get("PackageType") or {}).get("Name", "")) if var else "",
+        lead_time=f"{lead_weeks} weeks" if lead_weeks else "",
         price_breaks=breaks,
     ))
     return info

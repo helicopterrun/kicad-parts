@@ -23,62 +23,84 @@ def sandbox(tmp_path, monkeypatch):
     return tmp_path
 
 
-# ── fixtures shaped like the real API responses ────────────────────────────────
+# ── fixtures trimmed from real `kp source --raw AP2112K-3.3TRG1` responses ─────
 DIGIKEY_PRODUCT = {
     "ManufacturerProductNumber": "AP2112K-3.3TRG1",
-    "Manufacturer": {"Id": 123, "Name": "Diodes Incorporated"},
-    "Description": {"ProductDescription": "IC REG LINEAR 3.3V 600MA SOT23-5"},
-    "DatasheetUrl": "https://www.diodes.com/AP2112.pdf",
-    "ProductUrl": "https://www.digikey.com/en/products/detail/x",
+    "Manufacturer": {"Id": 31, "Name": "Diodes Incorporated"},
+    "Description": {"ProductDescription": "IC REG LINEAR 3.3V 600MA SOT-25"},
+    "DatasheetUrl": "https://www.diodes.com/assets/Datasheets/AP2112.pdf",
+    "ProductUrl": "https://www.digikey.com/en/products/detail/x/4470746",
     "ProductStatus": {"Id": 0, "Status": "Active"},
-    "QuantityAvailable": 50000,
-    "Parameters": [{"ParameterText": "Voltage - Output", "ValueText": "3.3V"}],
+    "QuantityAvailable": 54414,
+    "ManufacturerLeadWeeks": "24",
+    "Parameters": [
+        {"ParameterText": "Voltage - Output (Min/Fixed)", "ValueText": "3.3V"},
+        {"ParameterText": "Package / Case", "ValueText": "SC-74A, SOT-753"},
+        {"ParameterText": "Supplier Device Package", "ValueText": "SOT-25"},
+    ],
+    "Classifications": {
+        "ReachStatus": "REACH Unaffected", "RohsStatus": "ROHS3 Compliant",
+        "MoistureSensitivityLevel": "3  (168 Hours)",
+        "ExportControlClassNumber": "EAR99", "HtsusCode": "8542.39.0090",
+    },
     "ProductVariations": [
+        {"DigiKeyProductNumber": "AP2112K-3.3TRG1DITR-ND",
+         "PackageType": {"Name": "Tape & Reel (TR)"}, "MinimumOrderQuantity": 3000,
+         "StandardPricing": [{"BreakQuantity": 3000, "UnitPrice": 0.10136}]},
         {"DigiKeyProductNumber": "AP2112K-3.3TRG1DICT-ND",
          "PackageType": {"Name": "Cut Tape (CT)"}, "MinimumOrderQuantity": 1,
-         "StandardPricing": [{"BreakQuantity": 1, "UnitPrice": 0.47},
-                             {"BreakQuantity": 100, "UnitPrice": 0.25}]},
-        {"DigiKeyProductNumber": "AP2112K-3.3TRG1DITR-ND",
-         "PackageType": {"Name": "Tape & Reel (TR)"},
-         "StandardPricing": [{"BreakQuantity": 3000, "UnitPrice": 0.10}]},
+         "StandardPricing": [{"BreakQuantity": 1, "UnitPrice": 0.25},
+                             {"BreakQuantity": 10, "UnitPrice": 0.171},
+                             {"BreakQuantity": 100, "UnitPrice": 0.1296}]},
     ],
 }
 
 MOUSER_PART = {
     "ManufacturerPartNumber": "AP2112K-3.3TRG1",
     "Manufacturer": "Diodes Incorporated",
-    "Description": "LDO Voltage Regulators 3.3V 600mA",
-    "DataSheetUrl": "https://www.mouser.com/ap2112.pdf",
+    "Description": "LDO Voltage Regulators 600mA CMOS LDO 50mA 3.3V 250mV",
+    "DataSheetUrl": "https://www.mouser.com/datasheet/3/175/1/AP2112.pdf",
     "ProductDetailUrl": "https://www.mouser.com/ProductDetail/x",
-    "LifecycleStatus": "Active",
-    "Availability": "12500 In Stock",
+    "LifecycleStatus": None,                       # Mouser often returns null here
+    "Availability": "36201 In Stock", "AvailabilityInStock": "36201",
     "Min": "1", "Mult": "1",
     "MouserPartNumber": "621-AP2112K-3.3TRG1",
-    "PriceBreaks": [{"Quantity": 1, "Price": "$0.52", "Currency": "USD"},
-                    {"Quantity": 100, "Price": "$0.30", "Currency": "USD"}],
-    "LeadTime": "28 Days",
+    "ROHSStatus": "RoHS Compliant",
+    "PriceBreaks": [{"Quantity": 1, "Price": "$0.26", "Currency": "USD"},
+                    {"Quantity": 100, "Price": "$0.134", "Currency": "USD"}],
+    "LeadTime": "168 Days",
+    "ProductAttributes": [{"AttributeName": "Packaging", "AttributeValue": "Reel"},
+                          {"AttributeName": "Packaging", "AttributeValue": "Cut Tape"}],
+    "ProductCompliance": [{"ComplianceName": "USHTS", "ComplianceValue": "8542390090"},
+                          {"ComplianceName": "ECCN", "ComplianceValue": "EAR99"}],
+    "TradeCompliance": [{"ComplianceName": "Country of Origin", "ComplianceValue": "China"}],
 }
 
 
 # ── normalizers ───────────────────────────────────────────────────────────────
-def test_digikey_normalize_picks_cut_tape_and_prices():
+def test_digikey_normalize_physical_package_price_and_compliance():
     info = digikey._to_partinfo(DIGIKEY_PRODUCT, "AP2112K-3.3TRG1")
     assert info.mpn == "AP2112K-3.3TRG1" and info.manufacturer == "Diodes Incorporated"
     assert info.lifecycle == "Active" and info.source == "DigiKey"
-    assert info.parameters["Voltage - Output"] == "3.3V"
+    assert info.package == "SOT-25"                   # physical package, NOT "Cut Tape (CT)"
+    assert (info.rohs, info.reach, info.msl) == ("Y", "Y", "3")
+    assert info.eccn == "EAR99" and info.hts_code == "8542.39.0090"
     o = info.offer("DigiKey")
     assert o.dpn == "AP2112K-3.3TRG1DICT-ND"          # Cut Tape variation preferred
-    assert o.stock == 50000 and o.moq == 1
-    assert [(b.qty, b.price) for b in o.price_breaks] == [(1, 0.47), (100, 0.25)]
-    assert info.package == "Cut Tape (CT)"
+    assert o.stock == 54414 and o.moq == 1
+    assert o.packaging == "Cut Tape (CT)" and o.lead_time == "24 weeks"
+    assert [(b.qty, b.price) for b in o.price_breaks] == [(1, 0.25), (10, 0.171), (100, 0.1296)]
 
 
-def test_mouser_normalize_parses_money_and_availability():
+def test_mouser_normalize_money_availability_and_compliance():
     info = mouser._to_partinfo(MOUSER_PART, "AP2112K-3.3TRG1")
+    assert info.lifecycle == "Unknown"                # LifecycleStatus was null
+    assert info.rohs == "Y" and info.hts_code == "8542390090" and info.eccn == "EAR99"
+    assert info.country_of_origin == "China"
     o = info.offer("Mouser")
-    assert o.dpn == "621-AP2112K-3.3TRG1" and o.stock == 12500
-    assert o.moq == 1 and o.order_multiple == 1 and o.lead_time == "28 Days"
-    assert [(b.qty, b.price) for b in o.price_breaks] == [(1, 0.52), (100, 0.30)]
+    assert o.dpn == "621-AP2112K-3.3TRG1" and o.stock == 36201
+    assert o.moq == 1 and o.order_multiple == 1 and o.lead_time == "168 Days"
+    assert [(b.qty, b.price) for b in o.price_breaks] == [(1, 0.26), (100, 0.134)]
 
 
 @pytest.mark.parametrize("raw,expected", [
@@ -104,11 +126,12 @@ def test_to_bom_fields_maps_preferred_and_second_distributor():
     info.offers.append(mouser._to_partinfo(MOUSER_PART, "AP2112K-3.3TRG1").offer("Mouser"))
     f = info.to_bom_fields()
     assert f["mpn"] == "AP2112K-3.3TRG1" and f["manufacturer"] == "Diodes Incorporated"
-    assert f["lifecycle_status"] == "Active" and f["package_size"] == "Cut Tape (CT)"
+    assert f["lifecycle_status"] == "Active" and f["package_size"] == "SOT-25"
+    assert f["rohs"] == "Y" and f["eccn"] == "EAR99" and f["hts_code"] == "8542.39.0090"
     assert f["preferred_distributor"] == "DigiKey" and f["preferred_dpn"] == "AP2112K-3.3TRG1DICT-ND"
     assert f["distributor_2"] == "Mouser" and f["dpn_2"] == "621-AP2112K-3.3TRG1"
-    assert f["unit_cost_1"] == 0.47 and f["unit_cost_100"] == 0.25 and f["unit_cost"] == 0.47
-    assert f["stock"] == "50000"
+    assert f["unit_cost_1"] == 0.25 and f["unit_cost_100"] == 0.1296 and f["unit_cost"] == 0.25
+    assert f["stock"] == "54414"
 
 
 # ── merge ─────────────────────────────────────────────────────────────────────

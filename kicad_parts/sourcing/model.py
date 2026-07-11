@@ -30,6 +30,25 @@ def normalize_lifecycle(raw: str) -> str:
     return "Unknown"
 
 
+def normalize_compliance(raw: str) -> str:
+    """A RoHS/REACH status string → the BOM's yes_no_unknown vocab (Y/N/Unknown)."""
+    s = (raw or "").strip().lower()
+    if not s:
+        return "Unknown"
+    if s.startswith("non") or "not " in s or "non-" in s:
+        return "N"
+    if any(w in s for w in ("compliant", "unaffected", "exempt")):
+        return "Y"
+    return "Unknown"
+
+
+def normalize_msl(raw: str) -> str:
+    """A moisture-sensitivity string ('3  (168 Hours)') → the leading MSL level ('3')."""
+    import re
+    m = re.match(r"\s*(\d[A-Za-z]?)", str(raw or ""))
+    return m.group(1).upper() if m else ""
+
+
 @dataclass
 class PriceBreak:
     qty: int
@@ -71,8 +90,15 @@ class PartInfo:
     description: str = ""
     datasheet_url: str = ""
     product_url: str = ""
-    package: str = ""
+    package: str = ""                   # physical package (e.g. SOT-25), not the reel format
     lifecycle: str = "Unknown"
+    # compliance / logistics (the BOM model has columns for all of these)
+    rohs: str = "Unknown"               # Y | N | Unknown
+    reach: str = "Unknown"
+    msl: str = ""                       # moisture sensitivity level (1..6)
+    eccn: str = ""
+    hts_code: str = ""
+    country_of_origin: str = ""
     parameters: dict[str, str] = field(default_factory=dict)
     offers: list[Offer] = field(default_factory=list)
     source: str = ""                    # which vendor answered first
@@ -105,9 +131,18 @@ class PartInfo:
             "manufacturer_part_url": self.product_url,
             "package_size": self.package,
             "lifecycle_status": self.lifecycle,
+            "rohs": self.rohs,
+            "reach": self.reach,
+            "msl": self.msl,
+            "eccn": self.eccn,
+            "hts_code": self.hts_code,
+            "country_of_origin": self.country_of_origin,
             "last_verified_date": self.fetched_at,
             "source": self.source,
         }
+        # Only emit fields we actually resolved — never overwrite a BOM value with "" /
+        # "Unknown". (mpn is always present.)
+        out = {k: v for k, v in out.items() if v not in ("", "Unknown")}
         if ordered:
             p = ordered[0]
             out.update(preferred_distributor=p.distributor, preferred_dpn=p.dpn,

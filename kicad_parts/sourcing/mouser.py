@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 
 from . import config, http
-from .model import Offer, PartInfo, PriceBreak, normalize_lifecycle
+from .model import Offer, PartInfo, PriceBreak, normalize_compliance, normalize_lifecycle
 
 _SEARCH_URL = "https://api.mouser.com/api/v1/search/partnumber"
 
@@ -50,12 +50,25 @@ def _to_partinfo(p: dict, mpn: str) -> PartInfo:
         datasheet_url=str(p.get("DataSheetUrl") or ""),
         product_url=str(p.get("ProductDetailUrl") or ""),
         lifecycle=normalize_lifecycle(str(p.get("LifecycleStatus") or "")),
+        rohs=normalize_compliance(str(p.get("ROHSStatus") or "")),
         source="Mouser",
     )
     for attr in p.get("ProductAttributes") or []:
         name, val = attr.get("AttributeName"), attr.get("AttributeValue")
         if name and val:
-            info.parameters[str(name)] = str(val)
+            info.parameters.setdefault(str(name), str(val))   # first value wins (Packaging repeats)
+    # HTS / ECCN / country of origin from the compliance blocks
+    for c in p.get("ProductCompliance") or []:
+        name, val = str(c.get("ComplianceName") or ""), str(c.get("ComplianceValue") or "")
+        if name == "USHTS" and val:
+            info.hts_code = val
+        elif name == "ECCN" and val:
+            info.eccn = val
+    for c in p.get("TradeCompliance") or []:
+        if str(c.get("ComplianceName")) == "Country of Origin":
+            val = str(c.get("ComplianceValue") or "")
+            if val and val.lower() != "not available":
+                info.country_of_origin = val
 
     breaks = []
     for b in p.get("PriceBreaks") or []:
@@ -67,7 +80,7 @@ def _to_partinfo(p: dict, mpn: str) -> PartInfo:
         distributor="Mouser",
         dpn=str(p.get("MouserPartNumber") or ""),
         url=info.product_url,
-        stock=_avail(p.get("Availability") or p.get("AvailabilityInStock")),
+        stock=_avail(p.get("AvailabilityInStock") or p.get("Availability")),
         moq=_int(p.get("Min")),
         order_multiple=_int(p.get("Mult")),
         lead_time=str(p.get("LeadTime") or ""),

@@ -81,11 +81,17 @@ def _merge(results: list[PartInfo]) -> PartInfo:
             if o.distributor not in seen:
                 primary.offers.append(o)
                 seen.add(o.distributor)
-        for field_name in ("manufacturer", "description", "datasheet_url", "product_url", "package"):
+        # backfill any metadata the primary lacks (each vendor returns a different subset —
+        # DigiKey has REACH/MSL, Mouser has country-of-origin, etc.)
+        for field_name in ("manufacturer", "description", "datasheet_url", "product_url",
+                           "package", "eccn", "hts_code", "country_of_origin"):
             if not getattr(primary, field_name) and getattr(other, field_name):
                 setattr(primary, field_name, getattr(other, field_name))
+        for field_name in ("lifecycle", "rohs", "reach"):
+            if getattr(primary, field_name) == "Unknown" and getattr(other, field_name) != "Unknown":
+                setattr(primary, field_name, getattr(other, field_name))
+        if not primary.msl and other.msl:
+            primary.msl = other.msl
         for k, v in other.parameters.items():
             primary.parameters.setdefault(k, v)
-        if primary.lifecycle == "Unknown" and other.lifecycle != "Unknown":
-            primary.lifecycle = other.lifecycle
     return primary
