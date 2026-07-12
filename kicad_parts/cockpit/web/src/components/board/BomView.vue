@@ -1,10 +1,33 @@
 <script setup>
-import { ref, reactive, computed, watch, onMounted } from 'vue'
+import { ref, reactive, computed, watch, onMounted, inject } from 'vue'
 import { getJSON, sendJSON, boardUrl } from '../../api'
 import { useLive } from '../../stores/live'
 
 const props = defineProps({ bid: String })
 const live = useLive()
+const nav = inject('nav', null)                 // Datasheet deep-link bus (App provides it)
+
+// ── datasheet facet (merged in from the old Parts tab) ──
+const lightbox = ref(null)
+const pins = reactive({})                        // slug -> { loading, data?, error? }
+const SECLABEL = { 'abs-max': 'Abs-max', 'typical-app': 'Typical app', layout: 'Layout' }
+const confColor = { medium: 'text-ok', low: 'text-warn', none: 'text-err' }
+function figUrl(slug, path) {
+  return boardUrl(props.bid, `ds-figure.png?slug=${encodeURIComponent(slug)}&path=${encodeURIComponent(path)}`)
+}
+function pageThumb(ds) { return boardUrl(props.bid, `datasheet.png?ds=${ds.dsidx}&page=${ds.sections.pinout}`) }
+function pinoutPage(ds) { return ds.pinouts?.[0]?.page || ds.sections?.pinout || 1 }
+function openDS(ds, page) { if (ds?.dsidx != null && nav) nav.openDatasheet(ds.dsidx, page || 1) }
+async function togglePins(ds) {
+  const slug = ds.slug
+  if (pins[slug]) { delete pins[slug]; return }
+  const pkg = ds.packages?.length === 1 ? ds.packages[0] : ''
+  pins[slug] = { loading: true }
+  try {
+    pins[slug] = { loading: false,
+      data: await getJSON(boardUrl(props.bid, `part/pins?slug=${encodeURIComponent(slug)}${pkg ? '&package=' + encodeURIComponent(pkg) : ''}`)) }
+  } catch (e) { pins[slug] = { loading: false, error: String(e) } }
+}
 
 const data = ref(null)
 const err = ref('')
@@ -33,6 +56,7 @@ onMounted(load)
 watch(() => props.bid, load)
 watch(() => live.pcbMtime, load)
 watch(() => live.schMtime, load)
+watch(() => live.partsEpoch, load)   // datasheet ingest/fetch → refresh the datasheet facet
 
 const sum = computed(() => data.value?.summary || {})
 const rows = computed(() => {
@@ -42,6 +66,7 @@ const rows = computed(() => {
     if (filter.value === 'orient' && !r.orientation_sensitive) return false
     if (filter.value === 'needalts' && r.alternates.length) return false
     if (filter.value === 'nosrc' && r.sourcing?.mpn) return false
+    if (filter.value === 'nods' && r.datasheet) return false
     if (s) {
       const hay = `${r.value} ${r.footprint} ${r.lcsc} ${r.mpn} ${r.designators.map((d) => d.ref).join(' ')}`
       if (!hay.toLowerCase().includes(s)) return false
@@ -214,11 +239,12 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
       </span>
       <span class="text-muted"><b class="text-warn">{{ sum.orientation_sensitive || 0 }}</b> orient-sensitive</span>
       <span class="text-muted"><b :class="sum.unsourced_lines ? 'text-info' : 'text-ok'">{{ sum.sourced_lines || 0 }}</b>/{{ sum.lines || 0 }} sourced</span>
+      <span class="text-muted"><b :class="sum.without_datasheet ? 'text-warn' : 'text-ok'">{{ sum.with_datasheet || 0 }}</b>/{{ sum.lines || 0 }} datasheet</span>
       <span class="flex-1"></span>
-      <div class="flex gap-1">
-        <button v-for="f in ['all', 'mismatch', 'orient', 'needalts', 'nosrc']" :key="f" @click="filter = f"
+      <div class="flex gap-1 flex-wrap">
+        <button v-for="f in ['all', 'mismatch', 'orient', 'needalts', 'nosrc', 'nods']" :key="f" @click="filter = f"
                 class="chip" :class="filter === f ? 'border-info text-fg' : 'text-muted'">
-          {{ { all: 'All', mismatch: 'Mismatches', orient: 'Orient', needalts: 'Need alts', nosrc: 'Unsourced' }[f] }}
+          {{ { all: 'All', mismatch: 'Mismatches', orient: 'Orient', needalts: 'Need alts', nosrc: 'Unsourced', nods: 'No datasheet' }[f] }}
         </button>
       </div>
       <input v-model="q" type="search" placeholder="filter…"
@@ -272,6 +298,7 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                 <span class="card-caret text-muted mr-1">{{ expanded[r.group] ? '▾' : '▸' }}</span>
                 {{ r.value || '—' }}
                 <span v-if="r.orientation_sensitive" title="orientation-sensitive — verify pin 1">🧭</span>
+                <span v-if="r.datasheet" title="datasheet + pinout available">📄</span>
                 <span v-for="m in r.missing" :key="m" class="chip border-err text-err ml-1">not in {{ m }}</span>
               </td>
               <td data-label="Footprint" class="px-2 py-1.5 text-muted font-mono">{{ r.footprint || '—' }}</td>
@@ -374,6 +401,59 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                     <template v-if="r.lcsc">Enrich to resolve the MPN from <span class="text-info">{{ r.lcsc }}</span> and pull live DigiKey/Mouser + LCSC data.</template>
                     <template v-else>enter the MPN and Enrich to pull live DigiKey/Mouser data.</template>
                   </div>
+                </div>
+
+                <!-- datasheet & pinout (merged in from the old Parts tab) -->
+                <div v-if="r.datasheet" class="mb-4 border border-line rounded-md p-3 bg-panel">
+                  <div class="flex items-center gap-2 flex-wrap mb-2">
+                    <span class="text-muted uppercase tracking-wider text-[10px]">Datasheet &amp; pinout</span>
+                    <span class="text-muted text-[11px] break-all">{{ r.datasheet.pdf }}<span v-if="r.datasheet.page_count"> · {{ r.datasheet.page_count }}p</span></span>
+                    <span class="flex-1"></span>
+                    <button class="chip border-info text-[#cfe0e5]" @click="openDS(r.datasheet, pinoutPage(r.datasheet))">Datasheet ↗</button>
+                    <button class="chip" @click="togglePins(r.datasheet)">Pins ▾</button>
+                    <template v-for="(label, k) in SECLABEL" :key="k">
+                      <button v-if="r.datasheet.sections?.[k]" class="chip" @click="openDS(r.datasheet, r.datasheet.sections[k])">{{ label }}</button>
+                    </template>
+                  </div>
+                  <div class="flex gap-1.5 flex-wrap">
+                    <template v-if="r.datasheet.pinouts?.length">
+                      <div v-for="f in r.datasheet.pinouts" :key="f.path">
+                        <img :src="figUrl(r.datasheet.slug, f.path)" loading="lazy"
+                             @click="lightbox = figUrl(r.datasheet.slug, f.path)"
+                             class="w-[84px] h-16 object-contain p-0.5 bg-[#11141a] border border-line rounded cursor-pointer hover:border-info" />
+                        <div class="text-[10px] text-muted text-center w-[84px] -mt-1">{{ f.package || ('p' + f.page) }}</div>
+                      </div>
+                    </template>
+                    <div v-else-if="r.datasheet.sections?.pinout && r.datasheet.dsidx != null">
+                      <img :src="pageThumb(r.datasheet)" loading="lazy" @click="lightbox = pageThumb(r.datasheet)"
+                           class="w-[84px] h-16 object-contain p-0.5 bg-[#11141a] border border-line rounded cursor-pointer hover:border-info" />
+                      <div class="text-[10px] text-muted text-center w-[84px] -mt-1">Pinout p{{ r.datasheet.sections.pinout }}</div>
+                    </div>
+                  </div>
+                  <div v-if="pins[r.datasheet.slug]" class="mt-2 border-t border-dashed border-line pt-1.5 text-xs">
+                    <span v-if="pins[r.datasheet.slug].loading">extracting…</span>
+                    <span v-else-if="pins[r.datasheet.slug].error" class="text-warn">extraction failed</span>
+                    <template v-else>
+                      <span class="uppercase text-[11px]" :class="confColor[pins[r.datasheet.slug].data.confidence]">
+                        pin draft · {{ pins[r.datasheet.slug].data.confidence }}
+                        <span v-if="pins[r.datasheet.slug].data.package"> · {{ pins[r.datasheet.slug].data.package }}</span>
+                      </span>
+                      <div class="overflow-x-auto">
+                        <table class="my-1"><tbody>
+                          <tr v-for="(pp, i) in pins[r.datasheet.slug].data.pins" :key="i">
+                            <td class="text-info text-right pr-2">{{ pp.number }}</td>
+                            <td class="pr-2">{{ pp.name }}</td>
+                            <td class="text-muted">{{ pp.etype }}</td>
+                          </tr>
+                        </tbody></table>
+                      </div>
+                      <div v-for="(w, i) in pins[r.datasheet.slug].data.warnings" :key="i" class="text-warn text-[11px]">! {{ w }}</div>
+                    </template>
+                  </div>
+                </div>
+                <div v-else class="mb-4 text-muted text-[11px] border border-dashed border-line rounded-md p-2">
+                  No local datasheet ·
+                  <code class="bg-[#11141a] px-1 rounded text-[#cfe0e5]">kb datasheet fetch {{ r.sourcing?.mpn || r.mpn || r.value }}</code>
                 </div>
 
                 <div class="bom-2col grid gap-4" style="grid-template-columns: 1fr 1fr">
@@ -501,6 +581,11 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
           <tr v-if="!rows.length"><td colspan="8" class="text-muted text-center p-8">no BOM lines match</td></tr>
         </tbody>
       </table>
+    </div>
+
+    <!-- datasheet-figure lightbox -->
+    <div v-if="lightbox" class="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-5" @click="lightbox = null">
+      <img :src="lightbox" class="max-w-[96vw] max-h-[92vh] rounded-md bg-white" />
     </div>
   </div>
 </template>
