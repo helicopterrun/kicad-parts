@@ -22,6 +22,7 @@ import NewProductModal from './components/NewProductModal.vue'
 
 const section = ref('board')   // 'board' | 'library'
 const showNewProduct = ref(false)
+const boardMenu = ref(false)   // mobile: board picker + git behind a menu
 const boards = useBoards()
 const audit = useAudit()
 const live = useLive()
@@ -73,7 +74,9 @@ async function onActive(bid) {
 watch(activeId, (b) => onActive(b))
 watch(() => live.pcbMtime, () => { if (boards.activeId) audit.load(boards.activeId) })
 
+function onDocClick(e) { if (!e.target.closest?.('[data-boardmenu]')) boardMenu.value = false }
 onMounted(async () => {
+  document.addEventListener('click', onDocClick)
   try { await boards.load() } catch (e) { console.error(e) }
   onActive(boards.activeId)
 })
@@ -82,20 +85,33 @@ onMounted(async () => {
 <template>
   <div class="h-full flex flex-col overflow-x-hidden font-mono text-[clamp(13px,0.4vw+11.5px,14px)]">
     <!-- top bar -->
-    <header class="flex items-center gap-2 sm:gap-3 flex-wrap px-3 py-1.5 sm:px-4 sm:py-2 bg-head border-b border-line sticky top-0 z-20">
-      <h1 class="font-bold text-[13px] sm:text-[15px] m-0">KiCad Cockpit</h1>
+    <header class="relative flex items-center gap-2 sm:gap-3 flex-wrap px-3 py-1.5 sm:px-4 sm:py-2 bg-head border-b border-line sticky top-0 z-20">
+      <h1 class="font-bold text-[13px] sm:text-[15px] m-0 whitespace-nowrap">KiCad Cockpit</h1>
       <div class="flex rounded-md overflow-hidden border border-line">
         <button class="px-3 py-1" :class="section === 'board' ? 'bg-[#1e2a38] text-white' : 'text-muted'" @click="section = 'board'">Board</button>
         <button class="px-3 py-1" :class="section === 'library' ? 'bg-[#1e2a38] text-white' : 'text-muted'" @click="section = 'library'">Library</button>
       </div>
       <template v-if="section === 'board'">
-        <select :value="boards.activeId || ''" @change="switchBoard($event.target.value)"
-                class="bg-[#2d2f34] border border-line rounded-md px-2 py-1 text-fg">
-          <option v-for="b in boards.boards" :key="b.id" :value="b.id">{{ b.title }}</option>
-        </select>
-        <button class="btn hidden sm:inline-flex" @click="addBoard">+ Board</button>
-        <button class="btn hidden sm:inline-flex" @click="showNewProduct = true">+ Product</button>
-        <GitStatus :bid="boards.activeId" @pulled="onActive(boards.activeId)" />
+        <!-- mobile: board picker + git status live behind this menu button -->
+        <button data-boardmenu class="sm:hidden btn !py-1 inline-flex items-center gap-1 min-w-0 max-w-[46vw]"
+                @click.stop="boardMenu = !boardMenu">
+          <span class="truncate">{{ boards.active?.title || 'board' }}</span>
+          <span class="text-[10px] opacity-70">▾</span>
+        </button>
+        <!-- board picker + actions + git: inline on ≥sm, a dropdown sheet on mobile -->
+        <div data-boardmenu :class="boardMenu ? 'flex' : 'hidden'"
+             class="sm:!flex flex-col items-stretch gap-2 absolute top-full left-0 right-0 z-30 p-3 bg-head border-b border-line shadow-lg
+                    sm:static sm:flex-row sm:items-center sm:gap-3 sm:p-0 sm:border-0 sm:shadow-none">
+          <select :value="boards.activeId || ''" @change="switchBoard($event.target.value); boardMenu = false"
+                  class="bg-[#2d2f34] border border-line rounded-md px-2 py-1.5 sm:py-1 text-fg w-full sm:w-auto">
+            <option v-for="b in boards.boards" :key="b.id" :value="b.id">{{ b.title }}</option>
+          </select>
+          <div class="flex gap-2">
+            <button class="btn flex-1 sm:flex-none" @click="addBoard">+ Board</button>
+            <button class="btn flex-1 sm:flex-none" @click="showNewProduct = true">+ Product</button>
+          </div>
+          <GitStatus :bid="boards.activeId" @pulled="onActive(boards.activeId)" />
+        </div>
         <span v-if="audit.running" class="px-2.5 py-1 rounded-full font-bold bg-[#2d2f34] text-muted inline-flex items-center gap-1.5 cursor-pointer" @click="tab = 'audit'">
           <span class="inline-block w-3 h-3 border-2 border-info border-t-transparent rounded-full animate-spin"></span>auditing…
         </span>
