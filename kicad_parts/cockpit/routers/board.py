@@ -253,6 +253,24 @@ def promote_line(body: dict = Body(default={}), st: BoardState = Depends(get_sta
     return {"result": result, **_bom_with_sourcing(st)}
 
 
+@router.post("/bom/apply-supplier")
+def apply_supplier(body: dict = Body(default={}), st: BoardState = Depends(get_state)):
+    """Apply a BOM-wide preferred supplier to one line: reorder to it if the primary is
+    carried there, else promote an alternate that is. Body: {group, supplier}. The client
+    loops this over the sourced lines (it enriches to check availability)."""
+    group = (body or {}).get("group", "")
+    supplier = (body or {}).get("supplier", "")
+    if not group or not supplier:
+        raise HTTPException(400, "group and supplier are required")
+    try:
+        result = bomsourcing.apply_supplier(st.cfg.root, group, supplier)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:  # noqa: BLE001 — surface credential/API errors to the UI
+        raise HTTPException(502, f"apply-supplier failed: {e}")
+    return {"result": result, **_bom_with_sourcing(st)}
+
+
 @router.post("/bom/search")
 def bom_search(body: dict = Body(default={}), st: BoardState = Depends(get_state)):
     """Faceted keyword search for candidate alternates (DigiKey). Body: {q, limit?,

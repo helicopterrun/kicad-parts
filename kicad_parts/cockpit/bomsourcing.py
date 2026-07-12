@@ -63,7 +63,7 @@ def set_line(root: Path, group: str, fields: dict) -> dict:
 
 
 # Line-level policy that survives a change of the chosen part (unlike part-specific fields).
-_POLICY_KEYS = ("do_not_substitute",)
+_POLICY_KEYS = ("do_not_substitute", "preferred_supplier")
 
 
 def commit_primary(root: Path, group: str, fields: dict) -> dict:
@@ -185,15 +185,22 @@ def attach_cost(rows: list[dict]) -> dict:
     for r in rows:
         s = r.get("sourcing") or {}
         mpn = s.get("mpn") or r.get("mpn") or ""
+        pref = s.get("preferred_supplier") or ""
         qty = int(r.get("qty") or 0)
-        info = engine.peek(mpn) if mpn else None
         u1 = u100 = None
         dist = ""
-        if info:
-            f = info.to_bom_fields()
-            u1 = f.get("unit_cost_1")
-            u100 = f.get("unit_cost_100") or f.get("unit_cost_1k") or u1
-            dist = f.get("preferred_distributor", "")
+        if pref == "LCSC":                          # price from the cached LCSC/fab offer
+            off = _lcsc_offer(s.get("lcsc") or r.get("lcsc") or "")
+            if off:
+                u1, u100, dist = off.unit_price_at(1), (off.unit_price_at(100) or off.unit_price_at(1)), "LCSC"
+        if u1 is None and mpn:                       # else the preferred (or default) distributor
+            info = engine.peek(mpn)
+            if info:
+                order = (pref, "DigiKey", "Mouser") if pref and pref != "LCSC" else ("DigiKey", "Mouser")
+                f = info.to_bom_fields(prefer=order)
+                u1 = f.get("unit_cost_1")
+                u100 = f.get("unit_cost_100") or f.get("unit_cost_1k") or u1
+                dist = f.get("preferred_distributor", "")
         if u1 is not None:
             priced += 1
             total_1 += u1 * qty
@@ -203,6 +210,66 @@ def attach_cost(rows: list[dict]) -> dict:
                      "ext_100": round((u100 or u1) * qty, 4) if u1 is not None else None}
     return {"total_1": round(total_1, 2), "total_100": round(total_100, 2),
             "priced_lines": priced, "unpriced_lines": len(rows) - priced, "currency": "USD"}
+
+
+# ── BOM-wide preferred supplier: reorder where possible, else promote an alt ───
+_CANON = {"digikey": "DigiKey", "mouser": "Mouser", "lcsc": "LCSC"}
+
+
+def _lcsc_offer(lcsc: str):
+    """The cached LCSC offer for a C-number, or None (cache-only, no network)."""
+    from ..sourcing import lcsc as lcscmod
+    rec = lcscmod.peek(lcsc)
+    return lcscmod._offer_from_dict(rec["offer"]) if rec and rec.get("offer") else None
+
+
+def _suppliers_for(mpn: str, lcsc: str, *, allow_network: bool) -> set:
+    """The set of suppliers ({DigiKey, Mouser, LCSC}) that carry a part. DigiKey/Mouser come
+    from the enrich record (cache-only via engine.peek unless `allow_network`); LCSC from a
+    non-blank LCSC#."""
+    sup = set()
+    if (lcsc or "").strip():
+        sup.add("LCSC")
+    mpn = (mpn or "").strip()
+    if mpn:
+        try:
+            if allow_network:
+                from ..sourcing import enrich as _enrich   # DigiKey + Mouser (cached)
+                info = _enrich(mpn)
+            else:
+                from ..sourcing import engine
+                info = engine.peek(mpn)
+        except Exception:       # noqa: BLE001 — a lookup failure just means "unknown here"
+            info = None
+        if info:
+            sup.update(o.distributor for o in info.offers)
+    return sup
+
+
+def apply_supplier(root: Path, group: str, supplier: str) -> dict:
+    """Make `supplier` the preferred source for a line: if the current primary is carried by
+    it, record the preference (reorder — cost/cart follow); else promote the first alternate
+    that IS carried by it (swap); else leave the line unchanged. Returns {action:
+    'reorder'|'promote'|'none', supplier, mpn?, resolved_mpn?, reason?}."""
+    supplier = _CANON.get((supplier or "").lower(), supplier)
+    if supplier not in ("DigiKey", "Mouser", "LCSC"):
+        raise ValueError(f"unknown supplier: {supplier!r}")
+    line = read(root).get(group, {})
+    mpn, lcsc = line.get("mpn", ""), line.get("lcsc", "")
+    if not (mpn or lcsc):
+        return {"action": "none", "supplier": supplier, "reason": "unsourced"}
+    if supplier in _suppliers_for(mpn, lcsc, allow_network=True):
+        set_line(root, group, {"preferred_supplier": supplier})
+        return {"action": "reorder", "supplier": supplier}
+    for a in line.get("alternates", []):
+        if supplier in _suppliers_for(a.get("mpn", ""), a.get("lcsc", ""), allow_network=True):
+            res = promote(root, group, a.get("mpn", ""), a.get("lcsc", ""))
+            if res.get("promoted"):
+                set_line(root, group, {"preferred_supplier": supplier})
+                return {"action": "promote", "supplier": supplier, "mpn": a.get("mpn", ""),
+                        "resolved_mpn": res.get("resolved_mpn", "")}
+    return {"action": "none", "supplier": supplier,
+            "reason": f"neither the primary nor an alternate is carried by {supplier}"}
 
 
 # ── distributor cart / BOM-upload exports ─────────────────────────────────────

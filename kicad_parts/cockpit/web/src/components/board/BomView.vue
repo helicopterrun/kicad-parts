@@ -43,6 +43,7 @@ const busy = ref(false)
 const enriching = reactive({})       // group -> bool: per-line enrich spinner
 const enrichFlash = reactive({})     // group -> { ok, msg }: transient per-line status
 const bulk = reactive({ running: false, done: 0, total: 0, notFound: 0, failed: 0, cancel: false, current: '' })
+const supplierRun = reactive({ running: false, done: 0, total: 0, reorder: 0, promote: 0, none: 0, cancel: false, supplier: '' })
 
 function flashEnrich(g, ok, msg) {
   enrichFlash[g] = { ok, msg }
@@ -69,6 +70,15 @@ const sum = computed(() => data.value?.summary || {})
 const cost = computed(() => sum.value.cost || {})
 const risk = computed(() => sum.value.risk || {})
 const nBoards = computed(() => Math.max(Math.floor(Number(boards.value) || 1), 1))
+// The BOM-wide preferred supplier = the one most lines currently prefer (drives the select).
+const currentSupplier = computed(() => {
+  const c = {}
+  for (const r of (data.value?.rows || [])) {
+    const p = r.sourcing?.preferred_supplier
+    if (p) c[p] = (c[p] || 0) + 1
+  }
+  return Object.entries(c).sort((a, b) => b[1] - a[1])[0]?.[0] || ''
+})
 // Board totals are per single board; the multiplier scales the estimate + cart quantities.
 const total1 = computed(() => (cost.value.total_1 || 0) * nBoards.value)
 const total100 = computed(() => (cost.value.total_100 || 0) * nBoards.value)
@@ -151,6 +161,27 @@ async function enrichAll() {
   }
   bulk.current = ''
   bulk.running = false
+}
+
+// ── BOM-wide preferred supplier: per line reorder-or-swap, looped with progress ──
+async function applySupplier(supplier) {
+  if (!supplier || supplierRun.running) return
+  const targets = (data.value?.rows || []).filter((r) => r.sourcing?.mpn || r.lcsc)
+  Object.assign(supplierRun, { running: true, done: 0, total: targets.length, reorder: 0, promote: 0, none: 0, cancel: false, supplier })
+  err.value = ''
+  for (const r of targets) {
+    if (supplierRun.cancel) break
+    try {
+      const resp = await sendJSON(boardUrl(props.bid, 'bom/apply-supplier'), 'POST', { group: r.group, supplier })
+      data.value = { rows: resp.rows, summary: resp.summary }   // reflects each swap live
+      const act = resp.result?.action
+      if (act === 'reorder') supplierRun.reorder++
+      else if (act === 'promote') supplierRun.promote++
+      else supplierRun.none++
+    } catch (e) { supplierRun.none++ }
+    supplierRun.done++
+  }
+  supplierRun.running = false
 }
 // Product-page URL for a distributor offer. Live/committed offers carry an exact url;
 // otherwise fall back to a distributor search on the part number (covers committed LCSC,
@@ -331,6 +362,19 @@ const promoteRow = (r, mpn) => promote(r, mpn, (r.alternates.find((a) => a.mpn =
                 :title="`resolve MPN + pull DigiKey/Mouser/LCSC for ${unsourcedWithLcsc.length} unsourced lines`">
           Enrich all from LCSC ⟳ <span class="text-muted">({{ unsourcedWithLcsc.length }})</span>
         </button>
+        <!-- prefer a supplier BOM-wide: reorder where the part is carried, else promote an alt -->
+        <label class="inline-flex items-center gap-1 text-muted whitespace-nowrap"
+               title="prefer a supplier across the BOM — reorder each line to it where the part is carried, else promote an alternate that is">
+          Prefer
+          <select :value="currentSupplier" :disabled="supplierRun.running"
+                  @change="applySupplier($event.target.value); toolMenu = false"
+                  class="bg-[#2d2f34] border border-line rounded px-1.5 py-1 text-xs">
+            <option value="">—</option>
+            <option value="DigiKey">DigiKey</option>
+            <option value="Mouser">Mouser</option>
+            <option value="LCSC">LCSC</option>
+          </select>
+        </label>
         <!-- board quantity multiplier: scales the cost estimate + cart quantities -->
         <label class="inline-flex items-center gap-1 text-muted whitespace-nowrap" title="scale cost + cart quantities by board count">
           ×<input v-model.number="boards" type="number" min="1" max="10000"
@@ -364,6 +408,21 @@ const promoteRow = (r, mpn) => promote(r, mpn, (r.alternates.find((a) => a.mpn =
       <span v-if="bulk.notFound" class="text-warn">{{ bulk.notFound }} no MPN</span>
       <span v-if="bulk.failed" class="text-err">{{ bulk.failed }} failed</span>
       <button v-if="bulk.running" class="chip border-err text-err" @click="bulk.cancel = true">Cancel</button>
+    </div>
+
+    <!-- preferred-supplier progress -->
+    <div v-if="supplierRun.running || supplierRun.done" class="flex items-center gap-2.5 flex-wrap px-3.5 py-1.5 bg-panel border-b border-line text-xs">
+      <span v-if="supplierRun.running" class="inline-block w-3.5 h-3.5 border-2 border-info border-t-transparent rounded-full animate-spin"></span>
+      <span v-else class="text-ok">✓</span>
+      <span class="text-muted">{{ supplierRun.running ? `Preferring ${supplierRun.supplier}…` : `Preferred ${supplierRun.supplier}` }}</span>
+      <div class="flex-1 min-w-[80px] max-w-[280px] h-1.5 bg-[#2d2f34] rounded-full overflow-hidden">
+        <div class="h-full bg-info transition-all duration-300" :style="{ width: (100 * supplierRun.done / Math.max(supplierRun.total, 1)) + '%' }"></div>
+      </div>
+      <span class="font-mono"><b class="text-fg">{{ supplierRun.done }}</b>/{{ supplierRun.total }}</span>
+      <span v-if="supplierRun.reorder" class="text-ok">{{ supplierRun.reorder }} reordered</span>
+      <span v-if="supplierRun.promote" class="text-info">{{ supplierRun.promote }} swapped</span>
+      <span v-if="supplierRun.none" class="text-muted">{{ supplierRun.none }} n/a</span>
+      <button v-if="supplierRun.running" class="chip border-err text-err" @click="supplierRun.cancel = true">Cancel</button>
     </div>
 
     <div v-if="err" class="px-3.5 py-1.5 text-err text-xs bg-[#2a1a1a] border-b border-line">{{ err }}</div>
@@ -490,6 +549,7 @@ const promoteRow = (r, mpn) => promote(r, mpn, (r.alternates.find((a) => a.mpn =
                                class="chip border-info text-info hover:bg-[#1e2a38] inline-flex items-center gap-1"
                                :title="`open ${o.distributor} product page`">{{ o.distributor }}<span class="text-[9px] opacity-80">↗</span></a>
                             <span v-else class="chip border-info text-info">{{ o.distributor }}</span>
+                            <span v-if="o.distributor === r.sourcing?.preferred_supplier" class="badge border-ok text-ok ml-1" title="preferred supplier — cost & cart use this">★</span>
                           </td>
                           <td class="py-0.5 pr-3 font-mono">{{ o.dpn || '—' }}</td>
                           <td class="py-0.5 pr-3 text-muted whitespace-nowrap">stock {{ stockFmt(o.stock) }}</td>

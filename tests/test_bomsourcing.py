@@ -215,6 +215,61 @@ def test_promote_not_found_leaves_line_unchanged(tmp_path, monkeypatch):
     assert bomsourcing.read(tmp_path)[GROUP]["mpn"] == "AAA"      # unchanged
 
 
+# ── BOM-wide preferred supplier (reorder where possible, else swap) ───────────
+def test_apply_supplier_reorders_when_primary_carried(tmp_path, monkeypatch):
+    bomsourcing.set_line(tmp_path, GROUP, {"mpn": "AAA"})
+    info = PartInfo(mpn="AAA", source="DigiKey",
+                    offers=[Offer("DigiKey", dpn="D1"), Offer("Mouser", dpn="M1")])
+    monkeypatch.setattr("kicad_parts.sourcing.enrich", lambda mpn: info)
+    res = bomsourcing.apply_supplier(tmp_path, GROUP, "mouser")
+    assert res["action"] == "reorder" and res["supplier"] == "Mouser"
+    line = bomsourcing.read(tmp_path)[GROUP]
+    assert line["preferred_supplier"] == "Mouser" and line["mpn"] == "AAA"    # part unchanged
+
+
+def test_apply_supplier_swaps_to_alt_when_primary_not_carried(tmp_path, monkeypatch):
+    bomsourcing.set_line(tmp_path, GROUP, {"mpn": "AAA"})
+    bomsourcing.set_alternates(tmp_path, GROUP, [{"mpn": "BBB"}])
+    catalog = {"AAA": PartInfo(mpn="AAA", source="DigiKey", offers=[Offer("DigiKey", dpn="D1")]),
+               "BBB": PartInfo(mpn="BBB", source="Mouser", offers=[Offer("Mouser", dpn="M2")])}
+    monkeypatch.setattr("kicad_parts.sourcing.enrich", lambda mpn: catalog.get(mpn))
+    res = bomsourcing.apply_supplier(tmp_path, GROUP, "mouser")
+    assert res["action"] == "promote" and res["mpn"] == "BBB"
+    line = bomsourcing.read(tmp_path)[GROUP]
+    assert line["mpn"] == "BBB" and line["preferred_supplier"] == "Mouser"
+    assert "AAA" in [a["mpn"] for a in line["alternates"]]        # old primary demoted
+
+
+def test_apply_supplier_none_when_unavailable(tmp_path, monkeypatch):
+    bomsourcing.set_line(tmp_path, GROUP, {"mpn": "AAA"})
+    monkeypatch.setattr("kicad_parts.sourcing.enrich",
+                        lambda mpn: PartInfo(mpn=mpn, source="DigiKey", offers=[Offer("DigiKey")]))
+    res = bomsourcing.apply_supplier(tmp_path, GROUP, "lcsc")     # no LCSC# anywhere
+    assert res["action"] == "none"
+    assert "preferred_supplier" not in bomsourcing.read(tmp_path)[GROUP]
+
+
+def test_attach_cost_uses_preferred_supplier_price(monkeypatch):
+    info = PartInfo(mpn="P", source="DigiKey", offers=[
+        Offer("DigiKey", price_breaks=[PriceBreak(1, 0.50)]),
+        Offer("Mouser", price_breaks=[PriceBreak(1, 0.30)])])
+    monkeypatch.setattr("kicad_parts.sourcing.engine.peek", lambda mpn, **kw: info)
+    rows = [{"group": "a", "qty": 2, "sourcing": {"mpn": "P", "preferred_supplier": "Mouser"}}]
+    totals = bomsourcing.attach_cost(rows)
+    assert rows[0]["cost"]["unit_1"] == 0.30 and rows[0]["cost"]["distributor"] == "Mouser"
+    assert totals["total_1"] == 0.60                             # 2 × Mouser's 0.30, not DigiKey's 0.50
+
+
+def test_attach_cost_lcsc_preferred_uses_lcsc_price(monkeypatch):
+    monkeypatch.setattr("kicad_parts.cockpit.bomsourcing._lcsc_offer",
+                        lambda c: Offer("LCSC", price_breaks=[PriceBreak(1, 0.09), PriceBreak(100, 0.04)]))
+    rows = [{"group": "a", "qty": 10, "lcsc": "C1",
+             "sourcing": {"mpn": "P", "lcsc": "C1", "preferred_supplier": "LCSC"}}]
+    totals = bomsourcing.attach_cost(rows)
+    assert rows[0]["cost"]["distributor"] == "LCSC" and rows[0]["cost"]["unit_1"] == 0.09
+    assert totals["total_1"] == 0.9 and totals["total_100"] == 0.4
+
+
 # ── enrich from an LCSC part number (resolve MPN first) ───────────────────────
 LCSC_DATA = {"mpn": "AP2112K-3.3TRG1", "manufacturer": "DIODES", "package": "SOT-25-5",
              "lcsc": "C51118",
