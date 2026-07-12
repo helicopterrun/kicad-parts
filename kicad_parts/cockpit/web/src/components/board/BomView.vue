@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive, computed, watch, onMounted, inject } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, inject } from 'vue'
 import { getJSON, sendJSON, boardUrl } from '../../api'
 import { useLive } from '../../stores/live'
 import PartSearch from './PartSearch.vue'
@@ -58,6 +58,11 @@ watch(() => props.bid, load)
 watch(() => live.pcbMtime, load)
 watch(() => live.schMtime, load)
 watch(() => live.partsEpoch, load)   // datasheet ingest/fetch → refresh the datasheet facet
+
+const toolMenu = ref(false)          // mobile: BOM actions (enrich all / download) menu
+function onToolClick(e) { if (!e.target.closest?.('[data-bommenu]')) toolMenu.value = false }
+onMounted(() => document.addEventListener('click', onToolClick))
+onBeforeUnmount(() => document.removeEventListener('click', onToolClick))
 
 const sum = computed(() => data.value?.summary || {})
 const rows = computed(() => {
@@ -258,7 +263,7 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
 <template>
   <div class="h-full flex flex-col">
     <!-- header: summary + filters + export -->
-    <div class="flex items-center gap-2 sm:gap-3 flex-wrap px-2.5 py-1.5 sm:px-3.5 sm:py-2 bg-head border-b border-line text-xs">
+    <div class="relative flex items-center gap-2 sm:gap-3 flex-wrap px-2.5 py-1.5 sm:px-3.5 sm:py-2 bg-head border-b border-line text-xs">
       <span class="text-muted uppercase tracking-wider">BOM</span>
       <span><b class="text-fg">{{ sum.parts || 0 }}</b> parts · <b class="text-fg">{{ sum.lines || 0 }}</b> lines</span>
       <span :class="sum.value_mismatches ? 'text-err' : 'text-muted'">
@@ -268,20 +273,27 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
       <span class="text-muted"><b class="text-warn">{{ sum.orientation_sensitive || 0 }}</b> orient-sensitive</span>
       <span class="text-muted"><b :class="sum.unsourced_lines ? 'text-info' : 'text-ok'">{{ sum.sourced_lines || 0 }}</b>/{{ sum.lines || 0 }} sourced</span>
       <span class="text-muted"><b :class="sum.without_datasheet ? 'text-warn' : 'text-ok'">{{ sum.with_datasheet || 0 }}</b>/{{ sum.lines || 0 }} datasheet</span>
-      <span class="flex-1"></span>
-      <div class="flex gap-1 flex-wrap">
+      <span class="hidden sm:block flex-1"></span>
+      <!-- filter chips: a single horizontal-scroll row on mobile, wrap on desktop -->
+      <div class="order-last w-full sm:order-none sm:w-auto flex gap-1 flex-nowrap overflow-x-auto sm:flex-wrap sm:overflow-visible -mx-2.5 px-2.5 sm:mx-0 sm:px-0">
         <button v-for="f in ['all', 'mismatch', 'orient', 'needalts', 'nosrc', 'nods']" :key="f" @click="filter = f"
-                class="chip" :class="filter === f ? 'border-info text-fg' : 'text-muted'">
+                class="chip shrink-0" :class="filter === f ? 'border-info text-fg' : 'text-muted'">
           {{ { all: 'All', mismatch: 'Mismatches', orient: 'Orient', needalts: 'Need alts', nosrc: 'Unsourced', nods: 'No datasheet' }[f] }}
         </button>
       </div>
       <input v-model="q" type="search" placeholder="filter…"
-             class="bg-[#2d2f34] border border-line rounded-md px-2.5 py-1.5 w-[140px]" />
-      <button v-if="!bulk.running && unsourcedWithLcsc.length" class="btn" @click="enrichAll"
-              :title="`resolve MPN + pull DigiKey/Mouser/LCSC for ${unsourcedWithLcsc.length} unsourced lines`">
-        Enrich all from LCSC ⟳ <span class="text-muted">({{ unsourcedWithLcsc.length }})</span>
-      </button>
-      <a :href="boardUrl(bid, 'bom.csv')" class="btn" download>Download fab BOM ↓</a>
+             class="bg-[#2d2f34] border border-line rounded-md px-2.5 py-1.5 flex-1 sm:flex-none w-auto sm:w-[140px]" />
+      <!-- actions: inline on ≥sm, behind a ⋯ menu on mobile -->
+      <button data-bommenu class="sm:hidden btn !px-2.5" @click.stop="toolMenu = !toolMenu" title="BOM actions">⋯</button>
+      <div data-bommenu :class="toolMenu ? 'flex' : 'hidden'"
+           class="sm:!flex flex-col items-stretch gap-2 absolute right-2 top-full z-30 p-2 bg-panel border border-line rounded-md shadow-lg min-w-[190px]
+                  sm:static sm:flex-row sm:items-center sm:gap-3 sm:p-0 sm:border-0 sm:shadow-none sm:min-w-0 sm:bg-transparent">
+        <button v-if="!bulk.running && unsourcedWithLcsc.length" class="btn" @click="enrichAll(); toolMenu = false"
+                :title="`resolve MPN + pull DigiKey/Mouser/LCSC for ${unsourcedWithLcsc.length} unsourced lines`">
+          Enrich all from LCSC ⟳ <span class="text-muted">({{ unsourcedWithLcsc.length }})</span>
+        </button>
+        <a :href="boardUrl(bid, 'bom.csv')" class="btn" download @click="toolMenu = false">Download fab BOM ↓</a>
+      </div>
     </div>
 
     <!-- bulk enrichment progress -->
