@@ -66,6 +66,48 @@ def lookup(mpn: str) -> PartInfo | None:
     return _to_partinfo(_best_match(products, mpn), mpn)
 
 
+def search(keywords: str, limit: int = 12, *, category_id=None, param_filters=None):
+    """Faceted keyword search → (candidate PartInfos, facets). Sorted most-stock first.
+    `param_filters` is a list of (parameter_id, value_id) applied within `category_id`
+    (from a prior search's facets), so the caller can narrow to an exact spec — e.g.
+    Capacitance = '10 µF' — instead of relying on fuzzy keyword matching."""
+    client_id, client_secret = config.digikey_credentials()
+    token = _token(client_id, client_secret)
+    body = {"Keywords": keywords, "Limit": limit, "Offset": 0,
+            "SortOptions": {"Field": "QuantityAvailable", "SortOrder": "Descending"}}
+    if category_id and param_filters:
+        by_param: dict = {}
+        for pid, vid in param_filters:
+            by_param.setdefault(pid, []).append({"Id": str(vid)})
+        body["FilterOptionsRequest"] = {"ParameterFilterRequest": {
+            "CategoryFilter": {"Id": int(category_id)},
+            "ParameterFilters": [{"ParameterId": pid, "FilterValues": vals}
+                                 for pid, vals in by_param.items()]}}
+    try:
+        resp = http.post_json(_SEARCH_URL, body, headers=_headers(client_id, token))
+    except http.HttpError as e:
+        if e.status == 404:
+            return [], []
+        raise
+    products = [_to_partinfo(p, str(p.get("ManufacturerProductNumber") or ""))
+                for p in (resp.get("Products") or []) if p.get("ManufacturerProductNumber")]
+    return products, _facets(resp.get("FilterOptions") or {})
+
+
+def _facets(fo: dict) -> list[dict]:
+    """The parametric refine options from a search response: parameter + its category +
+    values (with counts + the IDs needed to filter by them)."""
+    out = []
+    for pf in fo.get("ParametricFilters") or []:
+        cat = pf.get("Category") or {}
+        vals = [{"id": str(v.get("ValueId")), "name": v.get("ValueName"), "count": v.get("ProductCount")}
+                for v in (pf.get("FilterValues") or []) if v.get("ValueId") is not None]
+        if vals and pf.get("ParameterId") is not None and cat.get("Id") is not None:
+            out.append({"parameter_id": pf["ParameterId"], "name": pf.get("ParameterName"),
+                        "category_id": cat["Id"], "values": vals})
+    return out
+
+
 def _best_match(products: list[dict], mpn: str) -> dict:
     want = mpn.strip().lower()
     for p in products:

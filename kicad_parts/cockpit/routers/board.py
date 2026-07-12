@@ -222,6 +222,22 @@ def enrich_line(body: dict = Body(default={}), st: BoardState = Depends(get_stat
     return {"result": result, **_bom_with_sourcing(st)}
 
 
+@router.post("/bom/search")
+def bom_search(body: dict = Body(default={}), st: BoardState = Depends(get_state)):
+    """Faceted keyword search for candidate alternates (DigiKey). Body: {q, limit?,
+    category_id?, filters?:[{parameter_id, value_id}]}. Returns {candidates, facets}."""
+    from ...sourcing import search as searchmod, SourcingError   # lazy: optional [sourcing]
+    q = str(body.get("q") or "")
+    limit = min(max(int(body.get("limit") or 15), 1), 25)
+    cat = body.get("category_id")
+    filters = [(f.get("parameter_id"), f.get("value_id")) for f in (body.get("filters") or [])
+               if f.get("parameter_id") is not None and f.get("value_id") is not None]
+    try:
+        return searchmod.search(q, limit=limit, category_id=cat, param_filters=filters or None)
+    except SourcingError as e:
+        raise HTTPException(400, str(e))
+
+
 @router.post("/bom/preview")
 def preview_enrich(body: dict = Body(default={}), st: BoardState = Depends(get_state)):
     """Enrich a candidate part (an alternate) for comparison — live, not persisted. Accepts
