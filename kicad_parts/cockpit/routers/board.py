@@ -113,7 +113,29 @@ def pcb_png(side: str = "top", st: BoardState = Depends(get_state)):
 # ---- parts ----
 @router.get("/parts")
 def parts(st: BoardState = Depends(get_state)):
-    return st.parts()
+    """Parts overview + each part's reference designators & qty, joined from the BOM on
+    LCSC# (fallback MPN) — the inverse of the datasheet facet on the BOM tab."""
+    from collections import defaultdict
+    data = st.parts()
+    by_lcsc, by_mpn = defaultdict(list), defaultdict(list)
+    for r in st.bom()["rows"]:
+        if r.get("lcsc"):
+            by_lcsc[r["lcsc"]].append(r)
+        if r.get("mpn"):
+            by_mpn[r["mpn"]].append(r)
+    out = []
+    for p in data["parts"]:                       # build new dicts — never mutate the cache
+        matches = by_lcsc.get(p.get("lcsc")) or by_mpn.get(p.get("part")) or []
+        refs, qty, seen = [], 0, set()
+        for r in matches:
+            qty += r.get("qty") or 0
+            for d in r.get("designators", []):
+                ref = d.get("ref")
+                if ref and ref not in seen:
+                    seen.add(ref)
+                    refs.append(ref)
+        out.append({**p, "refs": refs, "qty": qty or len(refs)})
+    return {**data, "parts": out}
 
 
 @router.get("/part/pins")

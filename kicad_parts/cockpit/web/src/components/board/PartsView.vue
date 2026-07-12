@@ -23,7 +23,7 @@ const shown = computed(() => {
   const s = q.value.trim().toLowerCase()
   return (data.value?.parts || []).filter((p) => {
     if (missOnly.value && p.datasheet) return false
-    if (s && !`${p.part} ${p.value || ''} ${p.lcsc || ''}`.toLowerCase().includes(s)) return false
+    if (s && !`${p.part} ${p.value || ''} ${p.lcsc || ''} ${(p.refs || []).join(' ')}`.toLowerCase().includes(s)) return false
     return true
   })
 })
@@ -84,8 +84,12 @@ onMounted(load)
                class="w-9 h-9 shrink-0 object-contain bg-white rounded border border-line" />
           <span class="font-bold text-sm">{{ p.part }}</span>
           <span v-if="p.value" class="text-muted">{{ p.value }}</span>
+          <span v-if="p.qty" class="text-muted text-xs whitespace-nowrap" title="quantity on board">×{{ p.qty }}</span>
           <span class="flex-1"></span>
           <span class="text-[10px] uppercase tracking-wide text-info bg-[#1e2a38] rounded-full px-1.5">{{ p.source }}</span>
+        </div>
+        <div v-if="p.refs?.length" class="text-muted text-xs font-mono break-words" title="reference designators">
+          {{ p.refs.join(', ') }}
         </div>
         <div v-if="p.lcsc && p.lcsc !== p.part" class="text-muted text-xs">LCSC {{ p.lcsc }}</div>
 
