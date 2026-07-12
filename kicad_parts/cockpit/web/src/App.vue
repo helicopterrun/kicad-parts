@@ -96,9 +96,16 @@ onMounted(async () => {
         <button class="btn hidden sm:inline-flex" @click="addBoard">+ Board</button>
         <button class="btn hidden sm:inline-flex" @click="showNewProduct = true">+ Product</button>
         <GitStatus :bid="boards.activeId" @pulled="onActive(boards.activeId)" />
-        <span v-if="audit.verdict" class="px-2.5 py-1 rounded-full font-bold cursor-pointer"
-              :class="audit.fail ? 'bg-[#3d1717] text-err' : 'bg-[#143d28] text-ok'" @click="tab = 'audit'">
-          {{ audit.fail ? 'FAIL' : 'PASS' }} — {{ audit.verdict.err_checks }}e / {{ audit.verdict.warn_checks }}w
+        <span v-if="audit.running" class="px-2.5 py-1 rounded-full font-bold bg-[#2d2f34] text-muted inline-flex items-center gap-1.5 cursor-pointer" @click="tab = 'audit'">
+          <span class="inline-block w-3 h-3 border-2 border-info border-t-transparent rounded-full animate-spin"></span>auditing…
+        </span>
+        <button v-else-if="audit.notRun" class="btn !py-0.5 !px-2.5 text-xs rounded-full" @click="audit.run(boards.activeId)"
+                title="run DRC/ERC (~19s)">Run audit</button>
+        <span v-else-if="audit.verdict" class="px-2.5 py-1 rounded-full font-bold cursor-pointer"
+              :class="[audit.fail ? 'bg-[#3d1717] text-err' : 'bg-[#143d28] text-ok', audit.stale ? 'opacity-60' : '']"
+              :title="audit.stale ? 'board changed since this audit — click to re-run' : 'open audit'"
+              @click="audit.stale ? audit.run(boards.activeId) : (tab = 'audit')">
+          {{ audit.fail ? 'FAIL' : 'PASS' }} — {{ audit.verdict.err_checks }}e / {{ audit.verdict.warn_checks }}w<span v-if="audit.stale"> · stale ↻</span>
         </span>
       </template>
       <span class="flex-1"></span>

@@ -46,9 +46,11 @@ const cards = computed(() => {
   const o = ov.value
   if (!o) return []
   const v = o.verdict || {}
-  const verdict = !v.ran ? { text: 'not run', tone: 'muted' }
-    : v.pass ? { text: `PASS · ${v.warn_checks || 0}w`, tone: 'ok' }
-      : { text: `FAIL · ${v.err_checks}e / ${v.warn_checks || 0}w`, tone: 'err' }
+  const tail = audit.stale ? ' · stale' : ''
+  const verdict = audit.running ? { text: 'auditing…', tone: 'muted' }
+    : !v.ran ? { text: 'not run', tone: 'muted' }
+      : v.pass ? { text: `PASS · ${v.warn_checks || 0}w${tail}`, tone: audit.stale ? 'muted' : 'ok' }
+        : { text: `FAIL · ${v.err_checks}e / ${v.warn_checks || 0}w${tail}`, tone: audit.stale ? 'muted' : 'err' }
   const d = o.designators || {}
   return [
     { label: 'Audit', value: verdict.text, tone: verdict.tone },

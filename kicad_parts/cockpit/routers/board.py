@@ -38,8 +38,17 @@ def _bytes_or_404(data: bytes | None, media: str, what: str) -> Response:
 
 # ---- audit + change signals ----
 @router.get("/audit")
-def audit(force: bool = False, st: BoardState = Depends(get_state)):
-    return st.audit(force)
+def audit(st: BoardState = Depends(get_state)):
+    """Peek at the last audit WITHOUT running one (on-demand). {status: ready|stale|running|
+    error|none}. A page load never spawns kicad-cli — the client calls POST /audit/run."""
+    return st.audit_peek()
+
+
+@router.post("/audit/run")
+def audit_run(st: BoardState = Depends(get_state)):
+    """Kick off the audit on a background thread (~19s kicad-cli DRC/ERC); returns
+    {status:'running'}. The client polls GET /audit until it flips to ready."""
+    return st.audit_state(force=True)
 
 
 @router.get("/mtime")
@@ -309,8 +318,11 @@ def doc(i: int, st: BoardState = Depends(get_state)):
 
 # ---- overview + lifecycle phase (cockpit-side board working surface) ----
 def _safe_audit(st: BoardState) -> dict | None:
+    """Peek only — the last audit (fresh or stale) if there is one, else None. Overview
+    never triggers a run; the user does that from the Run button."""
     try:
-        return st.audit(False)
+        s = st.audit_peek()
+        return s if s.get("status") in ("ready", "stale") else None
     except Exception:       # noqa: BLE001 — overview/phase must work even if audit can't run
         return None
 
