@@ -193,6 +193,9 @@ function partImg(r) {
   return boardUrl(props.bid, `part/image?mpn=${encodeURIComponent(mpn)}&lcsc=${encodeURIComponent(r.lcsc || '')}`)
 }
 const hideImg = (e) => { e.target.style.display = 'none' }
+// A short "what is this" label after the value: the enriched distributor description when
+// we have it (richer — e.g. "USB ESD protection"), else the designator-derived part type.
+const typeLabel = (r) => (r.sourcing?.description || r.type || '')
 
 // ── alternates editing (persists to .cockpit/bom_alternates.json) ──
 async function saveAlts(r, list) {
@@ -379,7 +382,8 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
               <td data-label="Value" class="px-2 py-1.5 font-semibold text-fg">
                 <span class="card-caret text-muted mr-1">{{ expanded[r.group] ? '▾' : '▸' }}</span>
                 {{ r.value || '—' }}
-                <span v-if="r.type" class="text-muted font-normal ml-1.5 text-[11px]">{{ r.type }}</span>
+                <span v-if="typeLabel(r)" :title="typeLabel(r)"
+                      class="text-muted font-normal ml-1.5 text-[11px] inline-block align-bottom max-w-[52vw] sm:max-w-[320px] truncate">{{ typeLabel(r) }}</span>
                 <span v-if="r.orientation_sensitive" title="orientation-sensitive — verify pin 1">🧭</span>
                 <span v-if="r.datasheet" title="datasheet + pinout available">📄</span>
                 <span v-if="r.risk?.lifecycle" class="badge ml-1"
