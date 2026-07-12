@@ -5,7 +5,9 @@ import { defineStore } from 'pinia'
 let es = null
 
 export const useLive = defineStore('live', {
-  state: () => ({ bid: null, connected: false, pcbMtime: 0, schMtime: 0, partsEpoch: 0 }),
+  // `everConnected` distinguishes the first connecting moment from a real drop, so the
+  // header can stay silent while healthy and only warn once a live stream is actually lost.
+  state: () => ({ bid: null, connected: false, everConnected: false, pcbMtime: 0, schMtime: 0, partsEpoch: 0 }),
   actions: {
     open(bid) {
       this.close()
@@ -14,7 +16,7 @@ export const useLive = defineStore('live', {
       s.addEventListener('pcb_changed', (e) => { this.pcbMtime = JSON.parse(e.data).mtime })
       s.addEventListener('sch_changed', (e) => { this.schMtime = JSON.parse(e.data).mtime })
       s.addEventListener('parts_changed', () => { this.partsEpoch++ })
-      s.onopen = () => { this.connected = true }
+      s.onopen = () => { this.connected = true; this.everConnected = true }
       s.onerror = () => { this.connected = false }
       es = s
     },

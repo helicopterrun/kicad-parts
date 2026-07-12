@@ -137,8 +137,11 @@ onMounted(async () => {
         </template>
       </template>
       <span class="flex-1"></span>
-      <span class="text-xs" :class="live.connected ? 'text-ok' : 'text-muted'" title="live updates">
-        ● {{ live.connected ? 'live' : '…' }}
+      <!-- silent while the live stream is healthy; only surfaces when it drops (view may be stale) -->
+      <span v-if="!live.connected" class="text-xs inline-flex items-center gap-1"
+            :class="live.everConnected ? 'text-warn' : 'text-muted'"
+            :title="live.everConnected ? 'lost the live connection — this view may be stale (reconnecting automatically)' : 'connecting to live updates…'">
+        ● {{ live.everConnected ? 'reconnecting…' : 'connecting…' }}
       </span>
     </header>
 
