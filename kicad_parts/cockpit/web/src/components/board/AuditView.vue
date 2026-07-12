@@ -31,12 +31,20 @@ const glyphColor = { error: 'border-l-err', warn: 'border-l-warn', ok: 'border-l
   <div class="h-full overflow-auto px-4 py-4 max-w-[1000px] mx-auto">
     <div class="flex items-center gap-3 mb-3 text-muted text-xs">
       <label class="cursor-pointer"><input type="checkbox" v-model="issuesOnly" /> issues only</label>
+      <span v-if="audit.stale" class="text-warn">board changed since this audit — stale</span>
       <span class="flex-1"></span>
-      <span v-if="audit.loading">running audit…</span>
-      <button class="btn" @click="audit.load(props.bid, true)">Re-run</button>
+      <span v-if="audit.running" class="inline-flex items-center gap-1.5 text-muted">
+        <span class="inline-block w-3 h-3 border-2 border-info border-t-transparent rounded-full animate-spin"></span>auditing… (~19s)
+      </span>
+      <button class="btn" :disabled="audit.running" @click="audit.run(props.bid)">
+        {{ !audit.notRun ? 'Re-run' : 'Run audit' }}
+      </button>
     </div>
 
     <div v-if="audit.error" class="text-err">audit error: {{ audit.error }}</div>
+    <div v-else-if="audit.notRun && !audit.running" class="text-muted text-center py-12">
+      Audit not run yet — click <b class="text-fg">Run audit</b> to run DRC/ERC (~19s).
+    </div>
 
     <div v-if="fixNext.length" class="bg-[#241a1a] border border-[#4a2a2a] rounded-lg px-3.5 py-2.5 mb-4">
       <h2 class="m-0 mb-1.5 text-[13px] text-err">Fix next — {{ fixNext.length }} error(s)</h2>
