@@ -86,7 +86,15 @@ onMounted(async () => {
   <div class="h-full flex flex-col overflow-x-hidden font-mono text-[clamp(13px,0.4vw+11.5px,14px)]">
     <!-- top bar -->
     <header class="relative flex items-center gap-2 sm:gap-3 flex-wrap px-3 py-1.5 sm:px-4 sm:py-2 bg-head border-b border-line sticky top-0 z-20">
-      <h1 class="font-bold text-[13px] sm:text-[15px] m-0 whitespace-nowrap">KiCad Cockpit</h1>
+      <h1 class="font-bold text-[13px] sm:text-[15px] m-0 flex items-center gap-1.5 whitespace-nowrap" title="KiCad Cockpit">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"
+             class="w-5 h-5 text-info shrink-0" aria-label="KiCad Cockpit">
+          <rect x="7" y="7" width="10" height="10" rx="1.5" />
+          <circle cx="9.6" cy="9.6" r="0.9" fill="currentColor" stroke="none" />
+          <path d="M7 10H4M7 12H4M7 14H4M17 10h3M17 12h3M17 14h3M10 7V4M12 7V4M14 7V4M10 17v3M12 17v3M14 17v3" />
+        </svg>
+        <span class="hidden sm:inline">KiCad Cockpit</span>
+      </h1>
       <div class="flex rounded-md overflow-hidden border border-line">
         <button class="px-3 py-1" :class="section === 'board' ? 'bg-[#1e2a38] text-white' : 'text-muted'" @click="section = 'board'">Board</button>
         <button class="px-3 py-1" :class="section === 'library' ? 'bg-[#1e2a38] text-white' : 'text-muted'" @click="section = 'library'">Library</button>
