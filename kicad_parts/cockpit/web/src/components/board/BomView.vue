@@ -296,7 +296,7 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
       </span>
       <!-- sourcing risk (lifecycle + single-source), clickable → filter to at-risk lines -->
       <button v-if="risk.at_risk" @click="filter = 'risk'"
-              class="chip border-warn text-warn inline-flex items-center gap-1 whitespace-nowrap"
+              class="badge border-warn text-warn gap-1 cursor-pointer hover:bg-[#383b41]"
               :title="`${risk.lifecycle} lifecycle-risk · ${risk.single_source} single-source — click to filter`">
         ⚠ <b>{{ risk.at_risk }}</b> at risk
       </button>
