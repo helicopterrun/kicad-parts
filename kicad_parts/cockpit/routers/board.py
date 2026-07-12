@@ -39,7 +39,9 @@ def _bytes_or_404(data: bytes | None, media: str, what: str) -> Response:
 # ---- audit + change signals ----
 @router.get("/audit")
 def audit(force: bool = False, st: BoardState = Depends(get_state)):
-    return st.audit(force)
+    """Non-blocking: {status: ready|running|error, …}. A cold audit (~19s kicad-cli DRC/ERC)
+    runs on a background thread; the client polls until status flips to ready."""
+    return st.audit_state(force)
 
 
 @router.get("/mtime")
@@ -309,8 +311,11 @@ def doc(i: int, st: BoardState = Depends(get_state)):
 
 # ---- overview + lifecycle phase (cockpit-side board working surface) ----
 def _safe_audit(st: BoardState) -> dict | None:
+    """Non-blocking: the cached audit if ready, else None (and a background run is kicked
+    off). Overview must load instantly — it never waits ~19s for kicad-cli."""
     try:
-        return st.audit(False)
+        s = st.audit_state(False)
+        return s if s.get("status") == "ready" else None
     except Exception:       # noqa: BLE001 — overview/phase must work even if audit can't run
         return None
 
