@@ -5,18 +5,21 @@ The photo URL rides along on the enrichment we already do (DigiKey `PhotoUrl` / 
 bytes ONCE into `.sourcing-cache/images/` and serves from disk forever after — offline, and
 without hotlinking a distributor CDN from the browser (same spirit as the datasheet cache).
 
-A genuine "this part has no photo" answer is cached as a negative marker so a repeat page
-view doesn't re-hit the API; a *failed* lookup (no credentials, network error) is NOT cached,
-so it can succeed later.
+Any resolved-but-photo-less outcome — no photo, part not carried, LCSC# that maps to no MPN —
+is cached as a negative marker (with a TTL) so a page reload doesn't re-run the LCSC lookup +
+enrichment every time. Only genuinely transient failures (no credentials, a network error) go
+uncached, so they can still succeed on a later view.
 """
 from __future__ import annotations
 
 import hashlib
+import time
 from pathlib import Path
 
 from . import cache
 
 _NEG = b""                      # empty file = negative marker (resolved, but no photo)
+_NEG_TTL = 7 * 24 * 3600        # re-check a photo-less part at most weekly
 
 
 def _dir() -> Path:
@@ -54,18 +57,24 @@ def _resolve_url(mpn: str, lcsc: str) -> str | None:
     from . import enrich, lcsc as lcscmod, SourcingError    # lazy: optional [sourcing] extra
 
     mpn = (mpn or "").strip()
+    lcsc = (lcsc or "").strip()
     if not mpn and lcsc:
-        data = lcscmod.resolve(lcsc.strip())
+        try:
+            data = lcscmod.resolve(lcsc)
+        except Exception:          # noqa: BLE001 — transient LCSC lookup failure, retry later
+            return None
         if data:
             mpn = data.get("mpn", "")
     if not mpn:
-        return None
+        return ""                  # cleanly unresolvable (LCSC# has no MPN) → cache negative
     try:
         info = enrich(mpn)
     except SourcingError:
-        return None            # no credentials configured — retry later, don't cache
-    if info is None:
+        return None                # no credentials configured — retry later, don't cache
+    except Exception:              # noqa: BLE001 — transient distributor error, retry later
         return None
+    if info is None:
+        return ""                  # not carried by any distributor → cache negative
     return info.image_url or ""    # "" = found but photo-less → cache negative
 
 
@@ -80,7 +89,11 @@ def get_image(mpn: str = "", lcsc: str = "") -> tuple[bytes, str] | None:
     fp = _file(key)
     if fp.is_file():
         data = fp.read_bytes()
-        return None if data == _NEG else (data, _sniff(data))
+        if data != _NEG:
+            return data, _sniff(data)                       # cached image — kept forever
+        if (time.time() - fp.stat().st_mtime) < _NEG_TTL:
+            return None                                     # cached "no photo", still fresh
+        # stale negative → fall through and re-resolve once
 
     url = _resolve_url(mpn, lcsc)
     if url is None:

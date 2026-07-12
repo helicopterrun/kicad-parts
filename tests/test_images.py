@@ -58,6 +58,30 @@ def test_photoless_part_caches_negative(monkeypatch):
     assert calls["enrich"] == 1                     # not re-resolved
 
 
+def test_unresolvable_lcsc_caches_negative(monkeypatch):
+    """An LCSC# that maps to no MPN must be cached so a reload doesn't re-hit EasyEDA."""
+    calls = {"resolve": 0}
+    def fake_resolve(pn, **kw):
+        calls["resolve"] += 1
+        return None
+    monkeypatch.setattr("kicad_parts.sourcing.lcsc.resolve", fake_resolve)
+    assert images.get_image("", "C999") is None
+    assert images.get_image("", "C999") is None    # served from the negative marker
+    assert calls["resolve"] == 1                     # not re-resolved on the second view
+
+
+def test_not_carried_caches_negative(monkeypatch):
+    """A part no distributor carries is cached, so reloads don't re-enrich it."""
+    calls = {"enrich": 0}
+    def fake_enrich(mpn):
+        calls["enrich"] += 1
+        return None
+    monkeypatch.setattr("kicad_parts.sourcing.enrich", fake_enrich)
+    assert images.get_image("UNCARRIED-MPN") is None
+    assert images.get_image("UNCARRIED-MPN") is None
+    assert calls["enrich"] == 1
+
+
 def test_unresolved_is_not_cached(monkeypatch):
     """No credentials / no match must NOT be cached — a later retry can still succeed."""
     from kicad_parts.sourcing import SourcingError
