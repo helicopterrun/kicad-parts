@@ -159,6 +159,14 @@ def parts(st: BoardState = Depends(get_state)):
     return {**data, "parts": out}
 
 
+@router.get("/jlc-basic")
+def jlc_basic(st: BoardState = Depends(get_state)):
+    """The JLCPCB Basic parts catalog grouped by category — a browse-what's-Basic reference
+    (board-independent; the tab lives under Sourcing). Cached; first build resolves values."""
+    from ...sourcing import jlcbasic   # lazy: optional [sourcing] extra
+    return jlcbasic.catalog()
+
+
 @router.get("/part/pins")
 def part_pins(slug: str = "", package: str = "", st: BoardState = Depends(get_state)):
     r = st.part_pins(slug, package or None)

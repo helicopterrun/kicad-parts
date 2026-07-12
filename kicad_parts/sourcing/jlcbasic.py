@@ -15,6 +15,7 @@ import os
 import re
 from pathlib import Path
 
+from . import cache
 from ..core import paths
 
 _LCSC_IN_NOTES = re.compile(r"LCSC:(C\d+)", re.I)
@@ -125,6 +126,70 @@ def lookup(mpn: str = "", lcsc: str = "") -> dict | None:
 
 def is_basic(mpn: str = "", lcsc: str = "") -> bool:
     return lookup(mpn, lcsc) is not None
+
+
+# Section order for the browse tab — the parts you reach for first, then the rest by size.
+_CAT_ORDER = ["Resistors", "Capacitors", "Inductors", "Diodes",
+              "Optocouplers & LEDs & Infrared", "Optoelectronics", "Transistors",
+              "Crystals", "Filters", "Circuit Protection", "TVS"]
+
+
+def _display_category(function: str) -> str:
+    return (function or "").split("/")[0].strip() or "Other"
+
+
+def catalog() -> dict:
+    """The whole JLC Basic list grouped by category, each part with its value where known —
+    a browse-what's-Basic reference. CACHE-ONLY (values via lcsc.peek, no network), so a page
+    load never hits — or gets throttled by — EasyEDA; values are filled by warm() in the
+    background. {groups:[{category, parts:[…]}], count, valued, available}."""
+    from . import lcsc as lcscmod, valuespec
+    rows = _load()["rows"]
+    groups: dict[str, list] = {}
+    valued = 0
+    for rec in rows:
+        r = lcscmod.peek(rec["lcsc"]) or {}
+        val = r.get("value") or ""
+        valued += 1 if val else 0
+        groups.setdefault(_display_category(rec["function"]), []).append({
+            "mpn": rec["mpn"], "lcsc": rec["lcsc"], "package": rec["package"],
+            "value": val, "price": rec["price"], "manufacturer": r.get("manufacturer") or ""})
+
+    def vkey(p):
+        v = valuespec._mag(p["value"]) if p["value"] else None
+        return (p["package"], v if v is not None else 1e30, p["mpn"])
+
+    def gkey(cat):
+        return (_CAT_ORDER.index(cat) if cat in _CAT_ORDER else len(_CAT_ORDER), cat)
+
+    return {"available": bool(rows), "count": len(rows), "valued": valued,
+            "groups": [{"category": c, "parts": sorted(groups[c], key=vkey)}
+                       for c in sorted(groups, key=gkey)]}
+
+
+def warm(sleep: float = 0.5, cooloff: float = 30.0) -> int:
+    """Gently resolve any Basic values not yet cached — sequential with a small delay, so it
+    doesn't trip EasyEDA's rate limiter (a parallel burst gets the host 403-blocked). On a run
+    of failures (a live block) it backs off `cooloff` seconds to let the block lift, then
+    carries on. Each success is month-cached; safe to re-run. Returns how many it resolved."""
+    import time
+    from . import lcsc as lcscmod
+    done = fails = 0
+    for rec in _load()["rows"]:
+        if lcscmod.peek(rec["lcsc"]):
+            continue                         # already cached
+        r = lcscmod.resolve(rec["lcsc"])     # network (None on a 403 / miss)
+        if r and r.get("value"):
+            done += 1
+            fails = 0
+        else:
+            fails += 1
+            if fails >= 3:                   # likely rate-limited — cool off, don't hammer
+                time.sleep(cooloff)
+                fails = 0
+                continue
+        time.sleep(sleep)
+    return done
 
 
 def available() -> bool:

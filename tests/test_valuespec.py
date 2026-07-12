@@ -94,6 +94,31 @@ def test_basic_match_finds_part_by_value_and_package(tmp_path, monkeypatch):
         jlcbasic._resolved = {}
 
 
+def test_catalog_groups_by_category_and_sorts_by_value(tmp_path, monkeypatch):
+    csv = tmp_path / "basic.csv"
+    csv.write_text("mpn,manufacturer,package,value,function,min_qty_price,notes\n"
+                   "R1,UR,0402,,Resistors / Chip,0.001,LCSC:C1\n"
+                   "R2,UR,0402,,Resistors / Chip,0.001,LCSC:C2\n"
+                   "C1,FH,0402,,Capacitors / MLCC,0.002,LCSC:C3\n"
+                   "D1,X,SOD-123,,Diodes / Schottky,0.01,LCSC:C4\n")
+    monkeypatch.setenv("JLCPCB_BASIC_CSV", str(csv))
+    monkeypatch.setattr(jlcbasic, "_cache", None)
+    vals = {"C1": "10kΩ", "C2": "1kΩ", "C3": "100nF"}     # C4 diode has no magnitude value
+    monkeypatch.setattr("kicad_parts.sourcing.lcsc.peek",
+                        lambda c: {"value": vals[c.upper()]} if c.upper() in vals else None)
+    try:
+        cat = jlcbasic.catalog()
+        assert cat["count"] == 4 and cat["valued"] == 3
+        cats = [g["category"] for g in cat["groups"]]
+        assert cats[0] == "Resistors" and "Capacitors" in cats and "Diodes" in cats  # curated order
+        rgrp = next(g for g in cat["groups"] if g["category"] == "Resistors")
+        assert [p["value"] for p in rgrp["parts"]] == ["1kΩ", "10kΩ"]                 # ascending by magnitude
+        dgrp = next(g for g in cat["groups"] if g["category"] == "Diodes")
+        assert dgrp["parts"][0]["value"] == "" and dgrp["parts"][0]["mpn"] == "D1"    # valueless → MPN shown
+    finally:
+        jlcbasic._cache = None
+
+
 def test_jlcbasic_absent_degrades(tmp_path, monkeypatch):
     monkeypatch.setenv("JLCPCB_BASIC_CSV", str(tmp_path / "nope.csv"))
     monkeypatch.setattr(jlcbasic, "_cache", None)

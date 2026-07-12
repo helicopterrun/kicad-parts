@@ -12,6 +12,7 @@ import Pcb2dView from './components/board/Pcb2dView.vue'
 import Pcb3dView from './components/board/Pcb3dView.vue'
 import PartsView from './components/board/PartsView.vue'
 import BomView from './components/board/BomView.vue'
+import JlcBasicView from './components/board/JlcBasicView.vue'
 import DatasheetsView from './components/board/DatasheetsView.vue'
 import NotesView from './components/board/NotesView.vue'
 import DocView from './components/board/DocView.vue'
@@ -35,6 +36,7 @@ const TABS = [
   { key: 'pcb3d', label: 'PCB 3D', comp: Pcb3dView },
   { key: 'parts', label: 'Parts', comp: PartsView },
   { key: 'bom', label: 'BOM', comp: BomView },
+  { key: 'jlcbasic', label: 'JLC Basic', comp: JlcBasicView },
   { key: 'datasheets', label: 'Datasheets', comp: DatasheetsView },
   { key: 'notes', label: 'Notes', comp: NotesView },
 ]

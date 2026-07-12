@@ -78,7 +78,7 @@ def peek(lcsc: str) -> dict | None:
     lcsc = (lcsc or "").strip().upper()
     if not _LCSC_RE.match(lcsc):
         return None
-    hit = cache.get(f"lcsc:{lcsc}", ttl=-1)           # ttl<0 → ignore expiry
+    hit = cache.get(f"lcsc2:{lcsc}", ttl=-1)          # ttl<0 → ignore expiry; must match resolve()'s key
     return hit or None
 
 
