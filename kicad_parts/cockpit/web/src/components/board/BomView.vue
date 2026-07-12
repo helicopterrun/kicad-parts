@@ -519,9 +519,13 @@ const promoteRow = (r, mpn) => promote(r, mpn, (r.alternates.find((a) => a.mpn =
                     <span>{{ enrichFlash[r.group].msg }}</span>
                   </div>
                   <template v-if="r.sourcing?.mpn">
+                   <div class="flex gap-3 items-start">
+                    <!-- part photo: a left-column anchor (hides itself when the part has none) -->
+                    <img :src="partImg(r)" loading="lazy" @error="hideImg" alt="" title="click to enlarge"
+                         @click="lightbox = partImg(r)"
+                         class="w-20 h-20 shrink-0 object-contain bg-white rounded border border-line cursor-zoom-in" />
+                    <div class="min-w-0 flex-1">
                     <div class="flex gap-x-4 gap-y-1 flex-wrap text-[11px] items-center">
-                      <img :src="partImg(r)" loading="lazy" @error="hideImg" alt=""
-                           class="w-10 h-10 shrink-0 object-contain bg-white rounded border border-line" />
                       <span class="font-mono font-bold text-fg">{{ r.sourcing.mpn }}</span>
                       <span class="text-muted">{{ r.sourcing.manufacturer }}</span>
                       <span v-if="r.sourcing.package_size">📦 {{ r.sourcing.package_size }}</span>
@@ -569,6 +573,8 @@ const promoteRow = (r, mpn) => promote(r, mpn, (r.alternates.find((a) => a.mpn =
                       <span v-else class="text-warn">no LCSC — needed for JLC assembly</span>
                       <span v-if="!liveData[r.group]" class="ml-1">· click Enrich for live stock/price</span>
                     </div>
+                    </div><!-- /info column -->
+                   </div><!-- /image + info row -->
                   </template>
                   <div v-else class="text-muted text-[11px]">
                     Not sourced yet —
