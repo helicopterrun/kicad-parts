@@ -194,6 +194,52 @@ function removeAlt(r, mpn) {
   saveAlts(r, userAlts(r).filter((a) => a.mpn !== mpn).map(({ mpn, lcsc, reason }) => ({ mpn, lcsc, reason })))
 }
 
+// ── find alternates: faceted DigiKey search for candidate parts (instead of typing an MPN) ──
+const find = reactive({})     // group -> { open, q, running, results:{candidates,facets}, error, filters, category_id }
+function findFor(g) {
+  if (!find[g]) find[g] = { open: false, q: '', running: false, results: null, error: '', filters: [], category_id: null }
+  return find[g]
+}
+function toggleFind(r) {
+  const f = findFor(r.group)
+  f.open = !f.open
+  if (f.open && !f.q) f.q = [r.value, r.sourcing?.package_size].filter(Boolean).join(' ').trim()
+}
+async function runFind(r, allowAuto = false) {
+  const f = findFor(r.group)
+  const q = (f.q || '').trim()
+  if (!q) return
+  const wantAuto = allowAuto && !f.filters.length   // auto-prefill only the initial search
+  f.running = true; f.error = ''
+  try {
+    const res = await sendJSON(boardUrl(props.bid, 'bom/search'), 'POST',
+      { q, limit: 15, category_id: f.category_id, filters: f.filters,
+        match_mpn: wantAuto ? (r.sourcing?.mpn || '') : '' })
+    f.results = res
+    if (wantAuto && res.applied?.length) {          // reflect the auto-applied specs as chips
+      f.filters = res.applied.map((a) => ({ parameter_id: a.parameter_id, value_id: a.value_id, label: a.label }))
+      f.category_id = res.applied[0].category_id
+    }
+  } catch (e) { f.error = String(e) } finally { f.running = false }
+}
+// Toggle a parametric refine (e.g. Capacitance = "10 µF") and re-search on-spec.
+function toggleFacet(r, facet, val) {
+  const f = findFor(r.group)
+  const i = f.filters.findIndex((x) => x.parameter_id === facet.parameter_id && x.value_id === val.id)
+  if (i >= 0) f.filters.splice(i, 1)
+  else { f.filters.push({ parameter_id: facet.parameter_id, value_id: val.id, label: `${facet.name}: ${val.name}` }); f.category_id = facet.category_id }
+  if (!f.filters.length) f.category_id = null
+  runFind(r)
+}
+const facetActive = (r, pid, vid) => findFor(r.group).filters.some((x) => x.parameter_id === pid && x.value_id === vid)
+function clearFacets(r) { const f = findFor(r.group); f.filters = []; f.category_id = null; runFind(r) }
+function addFound(r, c) {
+  if (userAlts(r).some((a) => a.mpn === c.mpn)) return
+  saveAlts(r, [...userAlts(r).map(({ mpn, lcsc, reason }) => ({ mpn, lcsc, reason })),
+              { mpn: c.mpn, lcsc: '', reason: `${c.manufacturer} · ${c.package}`.trim() }])
+}
+const isAdded = (r, mpn) => userAlts(r).some((a) => a.mpn === mpn)
+
 // ── per-alternate live comparison: preview-enrich the primary + each alternate, no persist ──
 const compare = reactive({})       // group -> { running, done, total, rows:[{mpn,kind,lifecycle,offers,ds,notFound}] }
 const CMP_DISTS = ['DigiKey', 'Mouser', 'LCSC']
@@ -364,6 +410,7 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                       <a v-if="r.sourcing.datasheet_url" :href="r.sourcing.datasheet_url" target="_blank"
                          class="text-info">datasheet ↗</a>
                     </div>
+                    <div v-if="r.sourcing.description" class="text-[11px] text-fg mt-1">{{ r.sourcing.description }}</div>
                     <div class="flex gap-x-3 flex-wrap text-[10px] text-muted mt-1">
                       <span v-if="r.sourcing.rohs">RoHS {{ r.sourcing.rohs }}</span>
                       <span v-if="r.sourcing.reach">REACH {{ r.sourcing.reach }}</span>
@@ -528,6 +575,69 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                              class="bg-[#2d2f34] border border-line rounded px-2 py-1 flex-1 min-w-[100px]" />
                       <button class="btn" type="submit" :disabled="busy">Add alt</button>
                     </form>
+
+                    <!-- find alternates via DigiKey keyword search (instead of typing an MPN) -->
+                    <button class="chip border-info text-info mt-2 inline-flex items-center gap-1" @click="toggleFind(r)">
+                      🔍 {{ findFor(r.group).open ? 'Hide search' : 'Find alternates' }}
+                    </button>
+                    <div v-if="findFor(r.group).open" class="mt-2 border border-line rounded-md p-2 bg-[#17181b]">
+                      <form class="flex gap-1.5 flex-wrap items-center" @submit.prevent="runFind(r, true)">
+                        <input v-model="find[r.group].q" placeholder="e.g. 10uF 0402 X7R 16V"
+                               class="bg-[#2d2f34] border border-line rounded px-2 py-1 flex-1 min-w-[160px]" />
+                        <button class="btn" type="submit" :disabled="findFor(r.group).running">
+                          <template v-if="findFor(r.group).running"><span class="inline-block w-3 h-3 border-2 border-info border-t-transparent rounded-full animate-spin align-[-1px] mr-1"></span>Searching…</template>
+                          <template v-else>Search DigiKey</template>
+                        </button>
+                      </form>
+                      <div class="text-[10px] text-muted mt-1">keyword finds the family; use the refine chips below to narrow to an exact spec</div>
+                      <div v-if="find[r.group].error" class="text-err text-[11px] mt-1">{{ find[r.group].error }}</div>
+                      <div v-if="find[r.group].results" class="mt-2">
+                        <!-- active parametric refinements -->
+                        <div v-if="find[r.group].filters.length" class="flex gap-1 flex-wrap items-center mb-1.5">
+                          <span class="text-[10px] text-muted uppercase">refined:</span>
+                          <button v-for="fl in find[r.group].filters" :key="fl.parameter_id + '|' + fl.value_id"
+                                  class="chip border-ok text-ok"
+                                  @click="toggleFacet(r, { parameter_id: fl.parameter_id, category_id: find[r.group].category_id, name: '' }, { id: fl.value_id, name: '' })">
+                            {{ fl.label }} ✕
+                          </button>
+                          <button class="chip text-muted" @click="clearFacets(r)">clear</button>
+                        </div>
+                        <!-- refine facets (DigiKey parametric filters) -->
+                        <div v-if="find[r.group].results.facets?.length" class="mb-2 flex flex-col gap-1">
+                          <div v-for="facet in find[r.group].results.facets.slice(0, 6)" :key="facet.parameter_id"
+                               class="flex gap-1 flex-wrap items-baseline text-[11px]">
+                            <span class="text-muted w-[96px] shrink-0 text-right pr-1">{{ facet.name }}</span>
+                            <button v-for="val in facet.values.slice(0, 8)" :key="val.id"
+                                    class="chip" :class="facetActive(r, facet.parameter_id, val.id) ? 'border-info text-fg' : 'text-muted'"
+                                    @click="toggleFacet(r, facet, val)">
+                              {{ val.name }} <span class="opacity-60">{{ val.count }}</span>
+                            </button>
+                          </div>
+                        </div>
+                        <div v-if="!find[r.group].results.candidates.length" class="text-muted text-[11px]">no candidates — refine or broaden the search</div>
+                        <div v-else class="overflow-x-auto">
+                          <table class="text-[11px] w-full">
+                            <tbody>
+                              <tr v-for="c in find[r.group].results.candidates" :key="c.mpn" class="border-t border-line align-top">
+                                <td class="py-1 pr-2 font-mono text-fg whitespace-nowrap">{{ c.mpn }}</td>
+                                <td class="py-1 pr-2 text-muted whitespace-nowrap">{{ c.manufacturer }}</td>
+                                <td class="py-1 pr-2 whitespace-nowrap">{{ c.package }}</td>
+                                <td class="py-1 pr-2 whitespace-nowrap" :class="LIFE[c.lifecycle] || 'text-muted'">{{ c.lifecycle }}</td>
+                                <td class="py-1 pr-2 whitespace-nowrap" :class="c.stock ? 'text-muted' : 'text-err'">stock {{ stockFmt(c.stock) }}</td>
+                                <td class="py-1 pr-2 whitespace-nowrap">@1 {{ money(c.price_1) }}</td>
+                                <td class="py-1 pr-1"><a v-if="c.datasheet_url" :href="c.datasheet_url" target="_blank" rel="noopener" class="text-info">ds↗</a></td>
+                                <td class="py-1">
+                                  <button class="chip" :class="isAdded(r, c.mpn) ? 'border-ok text-ok' : 'border-info text-info'"
+                                          :disabled="isAdded(r, c.mpn) || busy" @click="addFound(r, c)">
+                                    {{ isAdded(r, c.mpn) ? '✓ added' : '+ Add' }}
+                                  </button>
+                                </td>
+                              </tr>
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
