@@ -2,10 +2,12 @@
 import { ref, reactive, computed, watch, inject, onMounted } from 'vue'
 import { getJSON, boardUrl } from '../../api'
 import { useLive } from '../../stores/live'
+import PartSearch from './PartSearch.vue'
 
 const props = defineProps({ bid: String })
 const live = useLive()
 const nav = inject('nav', null)
+const showSearch = ref(false)
 
 const data = ref(null)
 const q = ref('')
@@ -69,9 +71,14 @@ onMounted(load)
         <b class="text-ok">{{ cov.with_ds }}</b> with datasheet ·
         <b class="text-err">{{ cov.missing.length }}</b> missing</span>
       <span class="flex-1"></span>
+      <button class="btn" :class="showSearch ? 'btn-primary' : ''" @click="showSearch = !showSearch">🔍 Find a part</button>
       <label class="text-muted text-xs cursor-pointer"><input type="checkbox" v-model="missOnly" /> missing only</label>
       <input v-model="q" type="search" placeholder="filter parts…"
              class="bg-[#2d2f34] border border-line rounded-md px-2.5 py-1.5 w-[150px]" />
+    </div>
+
+    <div v-if="showSearch" class="px-3 pt-3 shrink-0">
+      <PartSearch :bid="bid" />
     </div>
 
     <div class="flex-1 min-h-0 overflow-auto p-3 grid gap-2.5 content-start"

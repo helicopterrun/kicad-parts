@@ -24,6 +24,7 @@ _FACETS = [{"parameter_id": 2049, "name": "Capacitance", "category_id": 60,
 def test_search_ranks_dedupes_and_returns_facets(tmp_path, monkeypatch):
     monkeypatch.setattr(cache, "cache_dir", lambda: tmp_path)
     monkeypatch.setattr("kicad_parts.sourcing.config.have_digikey", lambda: True)
+    monkeypatch.setattr("kicad_parts.sourcing.config.have_mouser", lambda: False)
     monkeypatch.setattr("kicad_parts.sourcing.digikey.search", lambda q, limit=12, **kw: ([
         _pi("OBS1", life="Obsolete", stock=0),
         _pi("ACT-HI", life="Active", stock=5000),
@@ -80,6 +81,18 @@ def test_search_passes_filters_to_digikey(tmp_path, monkeypatch):
     monkeypatch.setattr("kicad_parts.sourcing.digikey.search", fake)
     searchmod.search("cap", category_id=60, param_filters=[(2049, "10 µF")])
     assert seen == {"cat": 60, "pf": [(2049, "10 µF")]}
+
+
+def test_search_merges_mouser_on_keyword(tmp_path, monkeypatch):
+    monkeypatch.setattr(cache, "cache_dir", lambda: tmp_path)
+    monkeypatch.setattr("kicad_parts.sourcing.config.have_digikey", lambda: True)
+    monkeypatch.setattr("kicad_parts.sourcing.config.have_mouser", lambda: True)
+    monkeypatch.setattr("kicad_parts.sourcing.digikey.search",
+                        lambda q, limit=12, **kw: ([_pi("DK1"), _pi("SHARED")], []))
+    monkeypatch.setattr("kicad_parts.sourcing.mouser.search",
+                        lambda q, limit=12: [_pi("SHARED"), _pi("MO1")])
+    mpns = [c["mpn"] for c in searchmod.search("cap")["candidates"]]
+    assert "DK1" in mpns and "MO1" in mpns and mpns.count("SHARED") == 1   # merged + deduped
 
 
 def test_search_empty_query_is_empty():
