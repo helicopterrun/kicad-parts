@@ -63,6 +63,87 @@ def test_export_csv_merges_cad_and_sourcing(tmp_path):
         assert token in row
 
 
+# ── sourcing risk (lifecycle · single-source · no alternate) ──────────────────
+def test_attach_risk_flags_lifecycle_and_single_source():
+    rows = [
+        {"group": "a", "alternates": [{"mpn": "X"}],
+         "sourcing": {"mpn": "EOLPART", "lifecycle_status": "EOL",
+                      "preferred_distributor": "DigiKey"}},                     # EOL → high
+        {"group": "b", "alternates": [], "lcsc": "C1",
+         "sourcing": {"mpn": "P2", "lifecycle_status": "Active",
+                      "preferred_distributor": "DigiKey", "distributor_2": "Mouser"}},  # multi-source
+        {"group": "c", "alternates": [],
+         "sourcing": {"mpn": "P3", "lifecycle_status": "Active",
+                      "preferred_distributor": "DigiKey"}},                     # single-source → med
+        {"group": "d", "alternates": [], "sourcing": {}},                       # unsourced → no risk
+    ]
+    counts = bomsourcing.attach_risk(rows)
+    assert rows[0]["risk"]["level"] == "high" and rows[0]["risk"]["lifecycle"] == "EOL"
+    assert rows[1]["risk"]["single_source"] is False       # DigiKey+Mouser+LCSC
+    assert rows[2]["risk"]["single_source"] is True and rows[2]["risk"]["level"] == "med"
+    assert rows[3]["risk"]["level"] is None                 # nothing sourced → not "single source"
+    # row a is EOL AND single-source (DigiKey only); row c is single-source; b is multi; d unsourced
+    assert counts == {"lifecycle": 1, "single_source": 2, "no_alternate": 3, "at_risk": 2}
+
+
+# ── cost roll-up (last-known cached prices, no network) ───────────────────────
+def test_attach_cost_sums_extended_price_from_cache(monkeypatch):
+    def fake_peek(mpn, **kw):
+        if mpn == "PRICED":
+            return PartInfo(mpn=mpn, source="DigiKey",
+                            offers=[Offer("DigiKey", price_breaks=[PriceBreak(1, 0.50),
+                                                                   PriceBreak(100, 0.20)])])
+        return None
+    monkeypatch.setattr("kicad_parts.sourcing.engine.peek", fake_peek)
+    rows = [{"group": "a", "qty": 4, "sourcing": {"mpn": "PRICED"}},
+            {"group": "b", "qty": 2, "sourcing": {"mpn": "UNCACHED"}}]
+    totals = bomsourcing.attach_cost(rows)
+    assert rows[0]["cost"]["ext_1"] == 2.0 and rows[0]["cost"]["ext_100"] == 0.8   # 4 × .50 / .20
+    assert rows[0]["cost"]["distributor"] == "DigiKey"
+    assert rows[1]["cost"]["unit_1"] is None                                       # not in cache
+    assert totals == {"total_1": 2.0, "total_100": 0.8, "priced_lines": 1,
+                      "unpriced_lines": 1, "currency": "USD"}
+
+
+# ── distributor cart / BOM-upload CSVs ────────────────────────────────────────
+def _overlaid_for_cart():
+    return [{"group": "g1", "value": "10k", "qty": 3, "lcsc": "C100",
+             "designators": [{"ref": "R1"}, {"ref": "R2"}, {"ref": "R3"}],
+             "sourcing": {"mpn": "RC0402-10K", "preferred_distributor": "DigiKey",
+                          "preferred_dpn": "311-10KJRCT", "distributor_2": "Mouser",
+                          "dpn_2": "603-RC0402", "lcsc": "C100"}},
+            {"group": "g2", "value": "USBLC6", "qty": 1, "designators": [{"ref": "U1"}],
+             "sourcing": {"mpn": "USBLC6-2SC6", "preferred_distributor": "DigiKey",
+                          "preferred_dpn": "497-USBLC6"}}]     # no LCSC# → MPN-only in LCSC cart
+
+
+def test_cart_csv_digikey_uses_dpn_and_scales_boards():
+    text = bomsourcing.cart_csv(_overlaid_for_cart(), "digikey", boards=5)
+    lines = text.splitlines()
+    assert lines[0] == "Quantity,Part Number,Customer Reference"
+    assert "15,311-10KJRCT,R1,R2,R3" in text or '15,311-10KJRCT,"R1,R2,R3"' in text  # 3×5
+    assert "497-USBLC6" in text
+
+
+def test_cart_csv_mouser_prefers_mouser_dpn_then_mpn():
+    text = bomsourcing.cart_csv(_overlaid_for_cart(), "mouser", boards=1)
+    assert text.splitlines()[0] == "Mouser Part Number,Quantity,Mfr Part Number,Customer Reference"
+    assert "603-RC0402,3,RC0402-10K" in text          # has a Mouser DPN
+    assert ",1,USBLC6-2SC6," in text                   # no Mouser DPN → MPN only
+
+
+def test_cart_csv_lcsc_skips_lines_without_lcsc():
+    text = bomsourcing.cart_csv(_overlaid_for_cart(), "lcsc", boards=1)
+    assert text.splitlines()[0].startswith("LCSC Part Number,Manufacture Part Number,Quantity")
+    assert "C100,RC0402-10K,3" in text
+    assert ",USBLC6-2SC6,1," in text          # no LCSC# but MPN present → emitted, LCSC can match by MPN
+
+
+def test_cart_csv_rejects_unknown_distributor():
+    with pytest.raises(ValueError):
+        bomsourcing.cart_csv([], "aliexpress")
+
+
 def test_enrich_line_persists_snapshot_and_returns_live(tmp_path, monkeypatch):
     info = PartInfo(
         mpn="AP2112K-3.3TRG1", manufacturer="Diodes Incorporated", package="SOT-25",

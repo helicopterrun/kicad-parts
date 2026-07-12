@@ -33,7 +33,8 @@ async function togglePins(ds) {
 const data = ref(null)
 const err = ref('')
 const q = ref('')
-const filter = ref('all')            // all | mismatch | orient | needalts
+const filter = ref('all')            // all | mismatch | orient | needalts | risk
+const boards = ref(1)                // cost/cart quantity multiplier (panelized/production runs)
 const expanded = reactive({})        // group -> bool
 const draft = reactive({})           // group -> { mpn, lcsc, reason }
 const enrichDraft = reactive({})     // group -> mpn being enriched
@@ -65,12 +66,21 @@ onMounted(() => document.addEventListener('click', onToolClick))
 onBeforeUnmount(() => document.removeEventListener('click', onToolClick))
 
 const sum = computed(() => data.value?.summary || {})
+const cost = computed(() => sum.value.cost || {})
+const risk = computed(() => sum.value.risk || {})
+const nBoards = computed(() => Math.max(Math.floor(Number(boards.value) || 1), 1))
+// Board totals are per single board; the multiplier scales the estimate + cart quantities.
+const total1 = computed(() => (cost.value.total_1 || 0) * nBoards.value)
+const total100 = computed(() => (cost.value.total_100 || 0) * nBoards.value)
+function cartUrl(dist) { return boardUrl(props.bid, `bom/cart.csv?dist=${dist}&boards=${nBoards.value}`) }
+
 const rows = computed(() => {
   const s = q.value.trim().toLowerCase()
   return (data.value?.rows || []).filter((r) => {
     if (filter.value === 'mismatch' && r.value_check !== 'mismatch') return false
     if (filter.value === 'orient' && !r.orientation_sensitive) return false
     if (filter.value === 'needalts' && r.alternates.length) return false
+    if (filter.value === 'risk' && !r.risk?.level) return false
     if (filter.value === 'nosrc' && r.sourcing?.mpn) return false
     if (filter.value === 'nods' && r.datasheet) return false
     if (s) {
@@ -273,12 +283,25 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
       <span class="text-muted"><b class="text-warn">{{ sum.orientation_sensitive || 0 }}</b> orient-sensitive</span>
       <span class="text-muted"><b :class="sum.unsourced_lines ? 'text-info' : 'text-ok'">{{ sum.sourced_lines || 0 }}</b>/{{ sum.lines || 0 }} sourced</span>
       <span class="text-muted"><b :class="sum.without_datasheet ? 'text-warn' : 'text-ok'">{{ sum.with_datasheet || 0 }}</b>/{{ sum.lines || 0 }} datasheet</span>
+      <!-- board cost estimate (last-known prices from the sourcing cache; enrich to refresh) -->
+      <span v-if="cost.priced_lines" class="text-muted whitespace-nowrap"
+            :title="`extended cost of ${cost.priced_lines}/${sum.lines} priced lines from last-known distributor prices${cost.unpriced_lines ? ' — ' + cost.unpriced_lines + ' line(s) not yet priced (enrich to include)' : ''}`">
+        ≈ <b class="text-fg">{{ money(total1) }}</b><span class="text-[10px]"> @1</span>
+        · <b class="text-fg">{{ money(total100) }}</b><span class="text-[10px]"> @100</span>
+        <span v-if="cost.unpriced_lines" class="text-warn">·{{ cost.unpriced_lines }}?</span>
+      </span>
+      <!-- sourcing risk (lifecycle + single-source), clickable → filter to at-risk lines -->
+      <button v-if="risk.at_risk" @click="filter = 'risk'"
+              class="chip border-warn text-warn inline-flex items-center gap-1 whitespace-nowrap"
+              :title="`${risk.lifecycle} lifecycle-risk · ${risk.single_source} single-source — click to filter`">
+        ⚠ <b>{{ risk.at_risk }}</b> at risk
+      </button>
       <span class="hidden sm:block flex-1"></span>
       <!-- filter chips: a single horizontal-scroll row on mobile, wrap on desktop -->
       <div class="order-last w-full sm:order-none sm:w-auto flex gap-1 flex-nowrap overflow-x-auto sm:flex-wrap sm:overflow-visible -mx-2.5 px-2.5 sm:mx-0 sm:px-0">
-        <button v-for="f in ['all', 'mismatch', 'orient', 'needalts', 'nosrc', 'nods']" :key="f" @click="filter = f"
+        <button v-for="f in ['all', 'mismatch', 'orient', 'risk', 'needalts', 'nosrc', 'nods']" :key="f" @click="filter = f"
                 class="chip shrink-0" :class="filter === f ? 'border-info text-fg' : 'text-muted'">
-          {{ { all: 'All', mismatch: 'Mismatches', orient: 'Orient', needalts: 'Need alts', nosrc: 'Unsourced', nods: 'No datasheet' }[f] }}
+          {{ { all: 'All', mismatch: 'Mismatches', orient: 'Orient', risk: 'At risk', needalts: 'Need alts', nosrc: 'Unsourced', nods: 'No datasheet' }[f] }}
         </button>
       </div>
       <input v-model="q" type="search" placeholder="filter…"
@@ -292,7 +315,22 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                 :title="`resolve MPN + pull DigiKey/Mouser/LCSC for ${unsourcedWithLcsc.length} unsourced lines`">
           Enrich all from LCSC ⟳ <span class="text-muted">({{ unsourcedWithLcsc.length }})</span>
         </button>
-        <a :href="boardUrl(bid, 'bom.csv')" class="btn" download @click="toolMenu = false">Download fab BOM ↓</a>
+        <!-- board quantity multiplier: scales the cost estimate + cart quantities -->
+        <label class="inline-flex items-center gap-1 text-muted whitespace-nowrap" title="scale cost + cart quantities by board count">
+          ×<input v-model.number="boards" type="number" min="1" max="10000"
+                  class="bg-[#2d2f34] border border-line rounded px-1.5 py-1 w-[54px] text-xs" /> boards
+        </label>
+        <a :href="boardUrl(bid, 'bom.csv')" class="btn" download @click="toolMenu = false">Fab BOM ↓</a>
+        <!-- distributor cart / BOM-upload CSVs -->
+        <span class="inline-flex items-center gap-1">
+          <span class="text-muted text-[10px] uppercase">Cart</span>
+          <a :href="cartUrl('digikey')" class="chip border-info text-info" download @click="toolMenu = false"
+             title="DigiKey cart-upload CSV (Quantity, Part Number)">DigiKey ↓</a>
+          <a :href="cartUrl('mouser')" class="chip border-info text-info" download @click="toolMenu = false"
+             title="Mouser BOM-upload CSV">Mouser ↓</a>
+          <a :href="cartUrl('lcsc')" class="chip border-info text-info" download @click="toolMenu = false"
+             title="LCSC / JLCPCB BOM-upload CSV">LCSC ↓</a>
+        </span>
       </div>
     </div>
 
@@ -339,6 +377,11 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                 {{ r.value || '—' }}
                 <span v-if="r.orientation_sensitive" title="orientation-sensitive — verify pin 1">🧭</span>
                 <span v-if="r.datasheet" title="datasheet + pinout available">📄</span>
+                <span v-if="r.risk?.lifecycle" class="chip ml-1"
+                      :class="r.risk.level === 'high' ? 'border-err text-err' : 'border-warn text-warn'"
+                      :title="'lifecycle status: ' + r.risk.lifecycle">{{ r.risk.lifecycle }}</span>
+                <span v-if="r.risk?.single_source" class="chip border-warn text-warn ml-1"
+                      title="single-source — only one distributor/LCSC supplies this; add an alternate">1-src</span>
                 <span v-for="m in r.missing" :key="m" class="chip border-err text-err ml-1">not in {{ m }}</span>
               </td>
               <td data-label="Footprint" class="px-2 py-1.5 text-muted font-mono">{{ r.footprint || '—' }}</td>
@@ -430,6 +473,12 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                           <td class="py-0.5 pr-3 whitespace-nowrap">@100 {{ money(o.price_100) }}</td>
                         </tr>
                       </table>
+                    </div>
+                    <div v-if="r.cost?.unit_1 != null" class="text-[11px] mt-1.5">
+                      line: <b class="text-fg">{{ money(r.cost.ext_1 * nBoards) }}</b> @1 ·
+                      <b class="text-fg">{{ money(r.cost.ext_100 * nBoards) }}</b> @100
+                      <span class="text-muted">({{ r.qty }}<span v-if="nBoards > 1">×{{ nBoards }}</span>
+                        × {{ money(r.cost.unit_1) }} via {{ r.cost.distributor || '—' }})</span>
                     </div>
                     <div class="text-[10px] text-muted mt-1.5">
                       fab: <span v-if="r.lcsc" class="text-info">LCSC {{ r.lcsc }}</span>
