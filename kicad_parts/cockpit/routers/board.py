@@ -293,6 +293,20 @@ def bom_search(body: dict = Body(default={}), st: BoardState = Depends(get_state
         raise HTTPException(400, str(e))
 
 
+@router.post("/bom/basic-suggest")
+def basic_suggest(body: dict = Body(default={}), st: BoardState = Depends(get_state)):
+    """The JLCPCB Basic part matching a value-only line's {value, kind, package}, or
+    {match: null}. Resolves Basic candidates' LCSC# values (cached), so call on demand."""
+    from ...sourcing import jlcbasic   # lazy: optional [sourcing] extra
+    value, kind, package = (str(body.get(k) or "") for k in ("value", "kind", "package"))
+    if not (value and kind):
+        return {"match": None}
+    try:
+        return {"match": jlcbasic.basic_match(kind, value, package)}
+    except Exception as e:  # noqa: BLE001 — surface API errors to the UI
+        raise HTTPException(502, f"basic-match failed: {e}")
+
+
 @router.post("/bom/preview")
 def preview_enrich(body: dict = Body(default={}), st: BoardState = Depends(get_state)):
     """Enrich a candidate part (an alternate) for comparison — live, not persisted. Accepts

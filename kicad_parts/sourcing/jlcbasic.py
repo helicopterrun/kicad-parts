@@ -34,12 +34,25 @@ def _csv_path() -> Path | None:
     return None
 
 
+def _row_kind(function: str) -> str:
+    """The R/C/L kind for a Basic row, from its `function` category text ('' if not passive)."""
+    f = (function or "").lower()
+    if "capacitor" in f:
+        return "capacitor"
+    if "resistor" in f:
+        return "resistor"
+    if "inductor" in f or "ferrite" in f:
+        return "inductor"
+    return ""
+
+
 def _load() -> dict:
     global _cache
     if _cache is not None:
         return _cache
     by_mpn: dict[str, dict] = {}
     by_lcsc: dict[str, dict] = {}
+    rows: list[dict] = []
     p = _csv_path()
     if p:
         try:
@@ -52,14 +65,50 @@ def _load() -> dict:
                 lcsc = m.group(1).upper() if m else ""
                 rec = {"mpn": mpn, "lcsc": lcsc, "package": (row.get("package") or "").strip(),
                        "price": (row.get("min_qty_price") or "").strip(),
-                       "function": (row.get("function") or "").strip()}
+                       "function": (row.get("function") or "").strip(),
+                       "kind": _row_kind(row.get("function") or "")}
                 by_mpn[mpn.upper()] = rec
                 if lcsc:
                     by_lcsc[lcsc] = rec
+                rows.append(rec)
         except OSError:
             pass
-    _cache = {"by_mpn": by_mpn, "by_lcsc": by_lcsc}
+    _cache = {"by_mpn": by_mpn, "by_lcsc": by_lcsc, "rows": rows}
     return _cache
+
+
+_resolved: dict = {}          # in-process memo over lcsc.resolve (which also disk-caches a month)
+
+
+def basic_match(kind: str, value: str, package: str) -> dict | None:
+    """The JLC Basic part matching an unsourced line's (kind, value, package), or None.
+
+    Filters the Basic list to that kind + package, resolves those parts' LCSC#s to learn
+    their real value (from LCSC's own data, cached a month), and returns the first whose
+    magnitude matches — so a value-only schematic line gets a concrete cheap-assembly part.
+    Matches the primary R/C/L magnitude + package; rated voltage/tolerance still want a human
+    glance (returned so the caller can show them). Network-touching (on a cold cache) — call
+    it from an explicit action, not a page load."""
+    from . import lcsc as lcscmod, valuespec
+    if kind not in ("resistor", "capacitor", "inductor"):
+        return None
+    spec = valuespec.parse_value(value, kind)
+    if not spec:
+        return None
+    prim, pkg = spec["primary"], (package or "").strip().upper()
+    for rec in _load()["rows"]:
+        if rec["kind"] != kind or (pkg and rec["package"].strip().upper() != pkg):
+            continue
+        if rec["lcsc"] not in _resolved:
+            _resolved[rec["lcsc"]] = lcscmod.resolve(rec["lcsc"])
+        r = _resolved[rec["lcsc"]]
+        if not r:
+            continue
+        v = valuespec._mag(r.get("value", ""))
+        if v is not None and prim and abs(v - prim) <= 0.02 * prim:
+            return {"mpn": r.get("mpn") or rec["mpn"], "lcsc": rec["lcsc"], "value": r.get("value", ""),
+                    "package": rec["package"], "price": rec["price"]}
+    return None
 
 
 def lookup(mpn: str = "", lcsc: str = "") -> dict | None:

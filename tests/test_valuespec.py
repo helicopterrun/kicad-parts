@@ -69,6 +69,31 @@ def test_jlcbasic_lookup_by_mpn_and_lcsc(tmp_path, monkeypatch):
         jlcbasic._cache = None      # don't leak the temp index into other tests
 
 
+def test_basic_match_finds_part_by_value_and_package(tmp_path, monkeypatch):
+    csv = tmp_path / "basic.csv"
+    csv.write_text("mpn,manufacturer,package,value,function,min_qty_price,notes\n"
+                   "0402B102K500NT,FH,0402,,Capacitors / MLCC,0.0006,LCSC:C1523\n"
+                   "CL05B104KB,Samsung,0402,,Capacitors / MLCC,0.002,LCSC:C307331\n"
+                   "0805W8F100KT5E,UNI,0805,,Resistors / Chip,0.003,LCSC:C25271\n")
+    monkeypatch.setenv("JLCPCB_BASIC_CSV", str(csv))
+    monkeypatch.setattr(jlcbasic, "_cache", None)
+    monkeypatch.setattr(jlcbasic, "_resolved", {})
+    vals = {"C1523": "1nF", "C307331": "100nF", "C25271": "1Ω"}
+    monkeypatch.setattr("kicad_parts.sourcing.lcsc.resolve",
+                        lambda c, **k: ({"mpn": f"M-{c}", "value": vals[c.upper()], "lcsc": c.upper()}
+                                        if c.upper() in vals else None))
+    try:
+        assert jlcbasic.basic_match("capacitor", "1nF", "0402")["lcsc"] == "C1523"
+        assert jlcbasic.basic_match("capacitor", "100nF", "0402")["lcsc"] == "C307331"
+        assert jlcbasic.basic_match("resistor", "1.0R", "0805")["lcsc"] == "C25271"   # 1.0R ≈ 1Ω
+        assert jlcbasic.basic_match("capacitor", "47uF", "0402") is None     # value not stocked Basic
+        assert jlcbasic.basic_match("capacitor", "1nF", "0805") is None      # right value, wrong package
+        assert jlcbasic.basic_match("ic", "whatever", "SOT-23") is None      # non-passive
+    finally:
+        jlcbasic._cache = None
+        jlcbasic._resolved = {}
+
+
 def test_jlcbasic_absent_degrades(tmp_path, monkeypatch):
     monkeypatch.setenv("JLCPCB_BASIC_CSV", str(tmp_path / "nope.csv"))
     monkeypatch.setattr(jlcbasic, "_cache", None)

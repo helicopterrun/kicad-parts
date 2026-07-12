@@ -11,7 +11,8 @@ const props = defineProps({
   matchMpn: { type: String, default: '' },        // auto-prefill from an existing part's specs
   value: { type: String, default: '' },           // …or parse an R/C/L value when there's no MPN
   kind: { type: String, default: '' },            // resistor | capacitor | inductor
-  addable: { type: Boolean, default: false },      // show "+ Add" and emit `add`
+  addable: { type: Boolean, default: false },      // show the add button and emit `add`
+  addLabel: { type: String, default: '+ Add' },    // button text ("Use" when assigning a primary)
   addedMpns: { type: Array, default: () => [] },   // MPNs already added (→ "✓ added")
 })
 const emit = defineEmits(['add'])
@@ -116,7 +117,7 @@ const hideImg = (e) => { e.target.style.display = 'none' }
               <td v-if="addable" class="py-1">
                 <button class="chip" :class="isAdded(c.mpn) ? 'border-ok text-ok' : 'border-info text-info'"
                         :disabled="isAdded(c.mpn)" @click="add(c)">
-                  {{ isAdded(c.mpn) ? '✓ added' : '+ Add' }}
+                  {{ isAdded(c.mpn) ? '✓ added' : addLabel }}
                 </button>
               </td>
             </tr>
