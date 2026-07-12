@@ -13,6 +13,7 @@ from . import config, http
 from .model import Offer, PartInfo, PriceBreak, normalize_compliance, normalize_lifecycle
 
 _SEARCH_URL = "https://api.mouser.com/api/v1/search/partnumber"
+_KEYWORD_URL = "https://api.mouser.com/api/v1/search/keyword"
 
 
 def search_raw(mpn: str) -> dict:
@@ -32,6 +33,27 @@ def lookup(mpn: str) -> PartInfo | None:
     if not parts:
         return None
     return _to_partinfo(_best_match(parts, mpn), mpn)
+
+
+def search(keywords: str, limit: int = 12) -> list[PartInfo]:
+    """Keyword search → candidate PartInfos (supplements DigiKey when finding alternates).
+    Mouser's search is keyword-only — no parametric facets — so results are approximate."""
+    key = config.mouser_api_key()
+    try:
+        resp = http.post_json(f"{_KEYWORD_URL}?apiKey={key}",
+                              {"SearchByKeywordRequest": {"keyword": keywords, "records": limit,
+                                                          "startingRecord": 0}})
+    except http.HttpError:
+        return []
+    if resp.get("Errors"):
+        return []
+    parts = ((resp.get("SearchResults") or {}).get("Parts")) or []
+    out = []
+    for p in parts:
+        mpn = str(p.get("ManufacturerPartNumber") or "")
+        if mpn:
+            out.append(_to_partinfo(p, mpn))
+    return out
 
 
 def _best_match(parts: list[dict], mpn: str) -> dict:

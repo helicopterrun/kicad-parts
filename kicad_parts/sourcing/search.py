@@ -8,7 +8,7 @@ then enriched/compared through the normal multi-distributor path.
 """
 from __future__ import annotations
 
-from . import cache, config, digikey
+from . import cache, config, digikey, mouser
 from .engine import SourcingError, enrich
 from .model import PartInfo
 
@@ -106,6 +106,17 @@ def search(keywords: str, limit: int = 15, *, category_id=None, param_filters=No
         if k and k not in seen:
             seen.add(k)
             cand.append(_candidate(info))
+    # Mouser supplements a plain keyword search (it can't honour DigiKey's parametric
+    # facets, so skip it once we're filtering on-spec). DigiKey wins on a duplicate MPN.
+    if not param_filters and not applied and config.have_mouser():
+        try:
+            for info in mouser.search(keywords, limit=limit):
+                k = info.mpn.strip().lower()
+                if k and k not in seen:
+                    seen.add(k)
+                    cand.append(_candidate(info))
+        except Exception:               # noqa: BLE001 — a Mouser hiccup shouldn't fail the search
+            pass
     cand.sort(key=lambda c: (_LIFE_RANK.get(c["lifecycle"], 2), -(c["stock"] or 0)))
     out = {"candidates": cand, "facets": facets, "applied": applied}
     cache.put(key, out)
