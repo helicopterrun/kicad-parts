@@ -73,6 +73,24 @@ def enrich(mpn: str, *, force: bool = False, ttl: int = cache.DEFAULT_TTL,
     return merged
 
 
+def peek(mpn: str, *, distributors: list[str] | None = None) -> PartInfo | None:
+    """Last-known cached PartInfo for `mpn` WITHOUT any network call (ignores the TTL).
+
+    For cost roll-ups: prices live only in the enrich cache (they're never committed), so a
+    board-total is assembled from whatever the last enrich stored — a page load must never
+    trigger 60 live API calls. Returns None if `mpn` was never enriched (or no credentials,
+    since the cache key is keyed on the available distributor set)."""
+    mpn = (mpn or "").strip()
+    if not mpn:
+        return None
+    want = distributors or available_distributors()
+    if not want:
+        return None
+    key = f"enrich:v2:{mpn.lower()}:{','.join(sorted(want))}"
+    hit = cache.get(key, ttl=-1)          # ttl<0 → ignore expiry, best-effort last-known
+    return PartInfo.from_dict(hit) if hit is not None else None
+
+
 def _merge(results: list[PartInfo]) -> PartInfo:
     """First result is primary; later results contribute their offers and backfill any
     empty metadata fields."""

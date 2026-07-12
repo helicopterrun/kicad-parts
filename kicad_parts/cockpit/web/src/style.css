@@ -7,6 +7,8 @@ body { background: #1b1c1f; color: #d4d7dd; -webkit-text-size-adjust: 100%; }
 
 @layer components {
   .chip { @apply bg-[#2d2f34] border border-line rounded-full px-2.5 py-1 text-xs cursor-pointer hover:bg-[#383b41]; }
+  /* Non-interactive status label (1-src, EOL, lib/alt…): compact, no 44px touch inflation. */
+  .badge { @apply inline-flex items-center border rounded px-1.5 py-0.5 text-[11px] leading-none whitespace-nowrap; }
   .btn  { @apply bg-[#2d2f34] border border-line rounded-md px-3 py-1.5 cursor-pointer hover:bg-[#383b41] text-fg; }
   .btn-primary { @apply bg-[#1e2a38] border-info text-white; }
 }

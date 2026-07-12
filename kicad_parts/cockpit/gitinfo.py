@@ -16,14 +16,16 @@ _LOCAL_TIMEOUT = 5
 _NET_TIMEOUT = 40
 
 
-def _git(root: Path, *args: str, timeout: int = _LOCAL_TIMEOUT) -> tuple[bool, str, str]:
-    """Run `git <args>` in `root`. Returns (ok, stdout, stderr), all stripped."""
+def _git(root: Path, *args: str, timeout: int = _LOCAL_TIMEOUT,
+         strip: bool = True) -> tuple[bool, str, str]:
+    """Run `git <args>` in `root`. Returns (ok, stdout, stderr). stdout is stripped unless
+    `strip=False` — column-sensitive output (porcelain) must keep its leading spaces."""
     try:
         p = subprocess.run(["git", *args], cwd=str(root), capture_output=True,
                             text=True, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as e:
         return False, "", str(e)
-    return p.returncode == 0, p.stdout.strip(), p.stderr.strip()
+    return p.returncode == 0, (p.stdout.strip() if strip else p.stdout), p.stderr.strip()
 
 
 def _is_repo(root: Path) -> bool:
@@ -45,8 +47,11 @@ def status(root: Path) -> dict:
     if ok and "\x00" in out:
         subject, date = out.split("\x00", 1)
 
-    dirty_lines = _git(root, "status", "--porcelain")[1]
-    dirty_count = len([ln for ln in dirty_lines.splitlines() if ln.strip()])
+    dirty_lines = _git(root, "status", "--porcelain", "--untracked-files=all", strip=False)[1]
+    entries = [ln for ln in dirty_lines.splitlines() if ln.strip()]
+    dirty_count = len(entries)
+    # first ~40 changed paths, so the header can prefill a commit message + show what's staged
+    changed = [{"code": ln[:2].strip(), "path": ln[3:].split(" -> ")[-1]} for ln in entries[:40]]
 
     upstream = _git(root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
     up = upstream[1] if upstream[0] else ""
@@ -62,7 +67,7 @@ def status(root: Path) -> dict:
     return {
         "is_repo": True, "branch": branch, "detached": branch == "HEAD",
         "version": version, "commit": commit, "subject": subject, "date": date,
-        "dirty": dirty_count > 0, "dirty_count": dirty_count,
+        "dirty": dirty_count > 0, "dirty_count": dirty_count, "changed": changed,
         "upstream": up, "ahead": ahead, "behind": behind, "remote_url": remote_url,
         "synced": bool(up) and dirty_count == 0 and ahead == 0 and behind == 0,
     }
@@ -77,6 +82,42 @@ def refresh(root: Path) -> dict:
     s["fetched"] = ok
     if not ok:
         s["error"] = err or "git fetch failed"
+    return s
+
+
+def commit(root: Path, message: str) -> dict:
+    """Stage everything (`git add -A`) and commit the working tree with `message` — for
+    saving dashboard-side edits (`.cockpit/` sourcing/alternates/notes, House-lib symbols)
+    from the cockpit itself. Local only; pushing stays a separate step. Returns status plus
+    {committed, error}. Refuses an empty message or an empty (nothing-staged) tree."""
+    if not _is_repo(root):
+        return {"is_repo": False, "committed": False, "error": "not a git repo"}
+    msg = (message or "").strip()
+    if not msg:
+        return {**status(root), "committed": False, "error": "empty commit message"}
+    ok, _, err = _git(root, "add", "-A")
+    if not ok:
+        return {**status(root), "committed": False, "error": err or "git add failed"}
+    if not _git(root, "diff", "--cached", "--name-only")[1]:
+        return {**status(root), "committed": False, "error": "nothing to commit"}
+    ok, _, err = _git(root, "commit", "-m", msg)   # argv list — no shell, message can't inject
+    s = status(root)
+    s["committed"] = ok
+    if not ok:
+        s["error"] = err or "git commit failed (is git user.name/email configured?)"
+    return s
+
+
+def push(root: Path) -> dict:
+    """Push the current branch to its upstream (network). Returns status + {pushed, error}.
+    Surfaces git's own error (no upstream, rejected non-ff, auth) instead of forcing."""
+    if not _is_repo(root):
+        return {"is_repo": False, "pushed": False, "error": "not a git repo"}
+    ok, _, err = _git(root, "push", "--quiet", timeout=_NET_TIMEOUT)
+    s = status(root)
+    s["pushed"] = ok
+    if not ok:
+        s["error"] = err or "git push failed (no upstream, rejected, or auth)"
     return s
 
 

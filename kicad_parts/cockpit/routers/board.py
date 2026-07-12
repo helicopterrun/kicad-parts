@@ -75,6 +75,18 @@ def git_pull(st: BoardState = Depends(get_state)):
     return gitinfo.pull(st.cfg.root)
 
 
+@router.post("/git/commit")
+def git_commit(body: dict = Body(default={}), st: BoardState = Depends(get_state)):
+    """Stage all + commit the working tree (dashboard-side edits). Local only, no push."""
+    return gitinfo.commit(st.cfg.root, (body or {}).get("message", ""))
+
+
+@router.post("/git/push")
+def git_push(st: BoardState = Depends(get_state)):
+    """Push the current branch to its upstream (syncs committed dashboard edits to GitHub)."""
+    return gitinfo.push(st.cfg.root)
+
+
 @router.get("/tabs")
 def tabs(st: BoardState = Depends(get_state)):
     return [{"title": t.title} for t in st.cfg.sidecar_tabs]
@@ -175,8 +187,11 @@ def _bom_with_sourcing(st: BoardState) -> dict:
         r["datasheet"] = p.get("datasheet") if p else None
         if r["datasheet"]:
             with_ds += 1
+    risk = bomsourcing.attach_risk(rows)          # annotates rows + returns counts
+    cost = bomsourcing.attach_cost(rows)          # cache-only last-known prices (no network)
     summary = {**data["summary"], **bomsourcing.summarize(rows),
-               "with_datasheet": with_ds, "without_datasheet": len(rows) - with_ds}
+               "with_datasheet": with_ds, "without_datasheet": len(rows) - with_ds,
+               "risk": risk, "cost": cost}
     return {"rows": rows, "summary": summary}
 
 
@@ -280,6 +295,20 @@ def put_alternates(body: dict = Body(default={}), st: BoardState = Depends(get_s
 def bom_csv(bid: str, st: BoardState = Depends(get_state)):
     fname = re.sub(r"[^A-Za-z0-9._-]+", "_", bid) + "-assembly-bom.csv"
     csv_text = bomsourcing.export_csv(_bom_with_sourcing(st)["rows"])
+    return Response(content=csv_text, media_type=_CSV,
+                    headers={"Content-Disposition": f'attachment; filename="{fname}"'})
+
+
+@router.get("/bom/cart.csv")
+def bom_cart_csv(bid: str, dist: str = "digikey", boards: int = 1,
+                 st: BoardState = Depends(get_state)):
+    """A distributor's BOM/cart-upload CSV (DigiKey / Mouser / LCSC), qty scaled by `boards`."""
+    dist = (dist or "").lower()
+    if dist not in ("digikey", "mouser", "lcsc"):
+        raise HTTPException(400, "dist must be digikey, mouser or lcsc")
+    boards = min(max(int(boards or 1), 1), 10000)
+    csv_text = bomsourcing.cart_csv(_bom_with_sourcing(st)["rows"], dist, boards)
+    fname = re.sub(r"[^A-Za-z0-9._-]+", "_", bid) + f"-{dist}-cart.csv"
     return Response(content=csv_text, media_type=_CSV,
                     headers={"Content-Disposition": f'attachment; filename="{fname}"'})
 

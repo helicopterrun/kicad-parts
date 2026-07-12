@@ -7,12 +7,14 @@ import { getJSON, sendJSON, boardUrl } from '../../api'
 import { useLive } from '../../stores/live'
 
 const props = defineProps({ bid: String })
-const emit = defineEmits(['pulled'])
+const emit = defineEmits(['pulled', 'committed'])
 const live = useLive()
 
 const st = ref(null)
-const busy = ref('')      // '' | 'check' | 'pull'
+const busy = ref('')      // '' | 'check' | 'pull' | 'commit'
 const flash = ref('')     // transient result message
+const showCommit = ref(false)
+const commitMsg = ref('')
 
 async function load() {
   if (!props.bid) { st.value = null; return }
@@ -29,6 +31,42 @@ async function check() {
     else flash.value = 'up to date'
   } catch { flash.value = 'fetch failed' }
   finally { busy.value = ''; setTimeout(() => (flash.value = ''), 4000) }
+}
+// A sensible default message from the changed paths — friendly names for the common
+// cockpit-written files, else the changed basenames.
+const _KNOWN = { 'bom_sourcing.json': 'sourcing', 'bom_alternates.json': 'alternates',
+                 'working-notes.md': 'notes', 'todos.md': 'todos', 'phase.json': 'board phase' }
+function defaultMsg() {
+  const names = [...new Set((s.value.changed || []).map((c) => c.path.split('/').pop()))]
+  if (!names.length) return 'Update from cockpit'
+  const friendly = [...new Set(names.map((n) => _KNOWN[n]).filter(Boolean))]
+  if (friendly.length && names.every((n) => _KNOWN[n])) return `cockpit: update ${friendly.join(', ')}`
+  return `cockpit: update ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` +${names.length - 3}` : ''}`
+}
+function openCommit() {
+  if (busy.value) return
+  commitMsg.value = defaultMsg()
+  showCommit.value = true
+}
+async function commit() {
+  const message = commitMsg.value.trim()
+  if (!props.bid || busy.value || !message) return
+  busy.value = 'commit'; flash.value = ''
+  try {
+    st.value = await sendJSON(boardUrl(props.bid, 'git/commit'), 'POST', { message })
+    if (st.value?.committed) { flash.value = 'committed ✓'; showCommit.value = false; emit('committed') }
+    else flash.value = st.value?.error || 'commit failed'
+  } catch { flash.value = 'commit failed' }
+  finally { busy.value = ''; setTimeout(() => (flash.value = ''), 5000) }
+}
+async function push() {
+  if (!props.bid || busy.value) return
+  busy.value = 'push'; flash.value = ''
+  try {
+    st.value = await sendJSON(boardUrl(props.bid, 'git/push'), 'POST', {})
+    flash.value = st.value?.pushed ? 'pushed ✓' : (st.value?.error || 'push failed')
+  } catch { flash.value = 'push failed' }
+  finally { busy.value = ''; setTimeout(() => (flash.value = ''), 6000) }
 }
 async function pull() {
   if (!props.bid || busy.value) return
@@ -64,20 +102,36 @@ const title = computed(() => {
           v.upstream ? `tracking ${v.upstream}` : 'no upstream'].filter(Boolean).join('\n')
 })
 const canPull = computed(() => s.value.is_repo && s.value.behind > 0 && !s.value.dirty)
+const canPush = computed(() => s.value.is_repo && s.value.ahead > 0)   // ahead>0 ⇒ has upstream
 </script>
 
 <template>
   <div v-if="badge" class="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 max-w-full" :title="title">
-    <span class="text-muted min-w-0 break-words">⎇ {{ s.branch }}
-      <span class="opacity-70 hidden sm:inline">· {{ s.version }}</span>
+    <span class="text-muted min-w-0 break-words hidden sm:inline">⎇ {{ s.branch }}
+      <span class="opacity-70">· {{ s.version }}</span>
     </span>
     <span class="whitespace-nowrap font-semibold" :class="badge.cls">{{ badge.text }}</span>
     <button class="btn !py-0.5 !px-2 text-xs" :disabled="!!busy" @click="check">
       {{ busy === 'check' ? '…' : 'Check' }}
     </button>
+    <button v-if="s.dirty" class="btn btn-primary !py-0.5 !px-2 text-xs" :disabled="!!busy" @click="openCommit"
+            :title="`commit ${s.dirty_count} change(s) from the cockpit`">Commit</button>
     <button v-if="canPull" class="btn btn-primary !py-0.5 !px-2 text-xs" :disabled="!!busy" @click="pull">
       {{ busy === 'pull' ? 'Pulling…' : 'Pull' }}
     </button>
+    <button v-if="canPush" class="btn btn-primary !py-0.5 !px-2 text-xs" :disabled="!!busy" @click="push"
+            :title="`push ${s.ahead} commit(s) to ${s.upstream}`">
+      {{ busy === 'push' ? 'Pushing…' : `Push ↑${s.ahead}` }}
+    </button>
     <span v-if="flash" class="text-xs text-muted whitespace-nowrap">{{ flash }}</span>
+    <!-- inline commit form (wraps to its own line) -->
+    <form v-if="showCommit" class="basis-full flex gap-1.5 items-center mt-1" @submit.prevent="commit">
+      <input v-model="commitMsg" placeholder="commit message" autofocus
+             class="bg-[#2d2f34] border border-line rounded px-2 py-1 text-xs flex-1 min-w-[140px] max-w-[420px]" />
+      <button class="btn btn-primary !py-0.5 !px-2 text-xs" type="submit" :disabled="!!busy || !commitMsg.trim()">
+        {{ busy === 'commit' ? 'Committing…' : 'Commit' }}
+      </button>
+      <button class="btn !py-0.5 !px-2 text-xs" type="button" :disabled="!!busy" @click="showCommit = false">Cancel</button>
+    </form>
   </div>
 </template>

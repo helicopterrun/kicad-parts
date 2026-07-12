@@ -105,6 +105,148 @@ def summarize(rows: list[dict]) -> dict:
     return {"sourced_lines": sourced, "unsourced_lines": len(rows) - sourced}
 
 
+# ── sourcing risk (lifecycle · single-source), from committed data only ───────
+# Lifecycle strings the fab should be warned about, and how loud the warning is.
+_LIFE_RISK = {"NRND": "med", "EOL": "high", "Obsolete": "high", "Discontinued": "high"}
+
+
+def _sources(r: dict, s: dict) -> set:
+    """Distinct purchasable sources a line has, from the committed overlay: the two enriched
+    distributor slots + LCSC (the JLC fab source) when an LCSC# is on the line."""
+    src = set()
+    for k in ("preferred_distributor", "distributor_2"):
+        if s.get(k):
+            src.add(s[k])
+    if s.get("lcsc") or r.get("lcsc"):
+        src.add("LCSC")
+    return src
+
+
+def attach_risk(rows: list[dict]) -> dict:
+    """Annotate each row with `row['risk']` and return header counts. Risk is derived purely
+    from committed overlay data (no live/network) so it's always available on load:
+      * lifecycle  — the part is NRND / EOL / Obsolete;
+      * single_source — sourced, but only one distributor/LCSC can supply it;
+      * no_alternate  — no approved alternate, so the fab must DNP if the part is short.
+    `level` (high|med|None) drives the row badge and the 'At risk' filter."""
+    counts = {"lifecycle": 0, "single_source": 0, "no_alternate": 0, "at_risk": 0}
+    for r in rows:
+        s = r.get("sourcing") or {}
+        life = s.get("lifecycle_status") or ""
+        life_risk = _LIFE_RISK.get(life)
+        single = bool(s.get("mpn")) and len(_sources(r, s)) <= 1
+        no_alt = not r.get("alternates")
+        level = "high" if life_risk == "high" else ("med" if (life_risk or single) else None)
+        r["risk"] = {"lifecycle": life if life_risk else "", "single_source": single,
+                     "no_alternate": no_alt, "level": level}
+        if life_risk:
+            counts["lifecycle"] += 1
+        if single:
+            counts["single_source"] += 1
+        if no_alt:
+            counts["no_alternate"] += 1
+        if level:
+            counts["at_risk"] += 1
+    return counts
+
+
+# ── cost roll-up (last-known prices from the enrich cache — no network) ────────
+def attach_cost(rows: list[dict]) -> dict:
+    """Annotate each row with `row['cost']` (per-line unit + extended @1 / @100) from the
+    enrich cache and return board totals. Cache-only via `engine.peek`, so a page load never
+    hits a distributor API; a line only carries a cost once it's been enriched. Extended
+    cost uses the line qty; totals are a single board's est. Returns {total_1, total_100,
+    priced_lines, unpriced_lines, currency}."""
+    from ..sourcing import engine   # lazy: optional [sourcing] extra
+    total_1 = total_100 = 0.0
+    priced = 0
+    for r in rows:
+        s = r.get("sourcing") or {}
+        mpn = s.get("mpn") or r.get("mpn") or ""
+        qty = int(r.get("qty") or 0)
+        info = engine.peek(mpn) if mpn else None
+        u1 = u100 = None
+        dist = ""
+        if info:
+            f = info.to_bom_fields()
+            u1 = f.get("unit_cost_1")
+            u100 = f.get("unit_cost_100") or f.get("unit_cost_1k") or u1
+            dist = f.get("preferred_distributor", "")
+        if u1 is not None:
+            priced += 1
+            total_1 += u1 * qty
+            total_100 += (u100 if u100 is not None else u1) * qty
+        r["cost"] = {"unit_1": u1, "unit_100": u100, "distributor": dist,
+                     "ext_1": round(u1 * qty, 4) if u1 is not None else None,
+                     "ext_100": round((u100 or u1) * qty, 4) if u1 is not None else None}
+    return {"total_1": round(total_1, 2), "total_100": round(total_100, 2),
+            "priced_lines": priced, "unpriced_lines": len(rows) - priced, "currency": "USD"}
+
+
+# ── distributor cart / BOM-upload exports ─────────────────────────────────────
+def _desigs(r: dict) -> str:
+    return ",".join(d["ref"] for d in r.get("designators", []))
+
+
+def _dpn_for(s: dict, dist: str) -> str:
+    """The committed distributor part number for `dist`, if that distributor is one of the
+    line's two enriched slots."""
+    if s.get("preferred_distributor") == dist:
+        return s.get("preferred_dpn", "")
+    if s.get("distributor_2") == dist:
+        return s.get("dpn_2", "")
+    return ""
+
+
+def cart_csv(rows: list[dict], dist: str, boards: int = 1) -> str:
+    """A distributor's own BOM/cart-upload CSV over the overlaid rows, quantities scaled by
+    `boards`. Each site's uploader maps our columns by header. Lines without a usable part
+    number for that distributor are skipped (a comment row notes how many)."""
+    dist = (dist or "").lower()
+    boards = max(int(boards or 1), 1)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    skipped = 0
+
+    def qty(r):
+        return int(r.get("qty") or 0) * boards
+
+    if dist == "digikey":
+        w.writerow(["Quantity", "Part Number", "Customer Reference"])
+        for r in rows:
+            s = r.get("sourcing") or {}
+            pn = _dpn_for(s, "DigiKey") or s.get("mpn") or r.get("mpn") or ""
+            if not pn:
+                skipped += 1
+                continue
+            w.writerow([qty(r), pn, _desigs(r)])
+    elif dist == "mouser":
+        w.writerow(["Mouser Part Number", "Quantity", "Mfr Part Number", "Customer Reference"])
+        for r in rows:
+            s = r.get("sourcing") or {}
+            mpn = s.get("mpn") or r.get("mpn") or ""
+            if not (mpn or _dpn_for(s, "Mouser")):
+                skipped += 1
+                continue
+            w.writerow([_dpn_for(s, "Mouser"), qty(r), mpn, _desigs(r)])
+    elif dist == "lcsc":
+        w.writerow(["LCSC Part Number", "Manufacture Part Number", "Quantity", "Comment", "Designator"])
+        for r in rows:
+            s = r.get("sourcing") or {}
+            lcsc = s.get("lcsc") or r.get("lcsc") or ""
+            mpn = s.get("mpn") or r.get("mpn") or ""
+            if not (lcsc or mpn):
+                skipped += 1
+                continue
+            w.writerow([lcsc, mpn, qty(r), r.get("value", ""), _desigs(r)])
+    else:
+        raise ValueError(f"unknown distributor: {dist!r}")
+
+    if skipped:
+        w.writerow([f"# {skipped} line(s) skipped — no {dist} part number"])
+    return buf.getvalue()
+
+
 def export_csv(rows: list[dict]) -> str:
     """A fab-ready assembly BOM over the overlaid rows: CAD identity + the sourcing decision
     (MPN / manufacturer / distributor / package / lifecycle / compliance) + approved
