@@ -1,27 +1,44 @@
 <script setup>
-// Standalone part finder: keyword search DigiKey (+ Mouser) with parametric refine chips.
-// Discovery-only — shows specs / datasheet / distributor links; no BOM-line context.
+// Reusable part finder: keyword search DigiKey (+ Mouser) with parametric refine chips.
+// Used two ways — standalone discovery on the Parts tab, and (with `addable` + `matchMpn`)
+// inside a BOM line's alternates, where it auto-prefills the part's specs and emits `add`.
 import { ref, reactive } from 'vue'
 import { sendJSON, boardUrl } from '../../api'
 
-const props = defineProps({ bid: String })
+const props = defineProps({
+  bid: String,
+  initialQuery: { type: String, default: '' },
+  matchMpn: { type: String, default: '' },        // auto-prefill the part's own specs
+  addable: { type: Boolean, default: false },      // show "+ Add" and emit `add`
+  addedMpns: { type: Array, default: () => [] },   // MPNs already added (→ "✓ added")
+})
+const emit = defineEmits(['add'])
 
-const q = ref('')
+const q = ref(props.initialQuery)
 const filters = reactive([])     // [{ parameter_id, value_id, label }]
 const categoryId = ref(null)
 const results = ref(null)
 const running = ref(false)
 const error = ref('')
 
-async function run() {
+async function run(allowAuto = false) {
   const query = q.value.trim()
   if (!query) return
+  const wantAuto = allowAuto && props.matchMpn && !filters.length   // only the initial search
   running.value = true; error.value = ''
   try {
-    results.value = await sendJSON(boardUrl(props.bid, 'bom/search'), 'POST',
-      { q: query, limit: 20, category_id: categoryId.value, filters })
+    const res = await sendJSON(boardUrl(props.bid, 'bom/search'), 'POST',
+      { q: query, limit: 20, category_id: categoryId.value, filters,
+        match_mpn: wantAuto ? props.matchMpn : '' })
+    results.value = res
+    if (wantAuto && res.applied?.length) {          // reflect auto-applied specs as chips
+      filters.splice(0, filters.length, ...res.applied.map((a) => ({ parameter_id: a.parameter_id, value_id: a.value_id, label: a.label })))
+      categoryId.value = res.applied[0].category_id
+    }
   } catch (e) { error.value = String(e) } finally { running.value = false }
 }
+const isAdded = (mpn) => props.addedMpns.includes(mpn)
+function add(c) { if (!isAdded(c.mpn)) emit('add', c) }
 function toggleFacet(facet, val) {
   const i = filters.findIndex((x) => x.parameter_id === facet.parameter_id && x.value_id === val.id)
   if (i >= 0) filters.splice(i, 1)
@@ -40,7 +57,7 @@ const hideImg = (e) => { e.target.style.display = 'none' }
 
 <template>
   <div class="border border-line rounded-lg p-3 bg-panel text-[11px]">
-    <form class="flex gap-1.5 flex-wrap items-center" @submit.prevent="run">
+    <form class="flex gap-1.5 flex-wrap items-center" @submit.prevent="run(true)">
       <input v-model="q" placeholder="find a part — e.g. 10uF 1210 X7R 25V · 100k 0402 1% · 3.3V LDO SOT-23"
              class="bg-[#2d2f34] border border-line rounded px-2.5 py-1.5 flex-1 min-w-[240px] text-xs" />
       <button class="btn" type="submit" :disabled="running">
@@ -89,7 +106,13 @@ const hideImg = (e) => { e.target.style.display = 'none' }
               <td class="py-1 pr-2"><span class="chip border-line text-muted">{{ c.distributor }}</span></td>
               <td class="py-1 pr-2 whitespace-nowrap" :class="c.stock ? 'text-muted' : 'text-err'">stock {{ stockFmt(c.stock) }}</td>
               <td class="py-1 pr-2 whitespace-nowrap">@1 {{ money(c.price_1) }}</td>
-              <td class="py-1"><a v-if="c.datasheet_url" :href="c.datasheet_url" target="_blank" rel="noopener" class="text-info">ds↗</a></td>
+              <td class="py-1 pr-2"><a v-if="c.datasheet_url" :href="c.datasheet_url" target="_blank" rel="noopener" class="text-info">ds↗</a></td>
+              <td v-if="addable" class="py-1">
+                <button class="chip" :class="isAdded(c.mpn) ? 'border-ok text-ok' : 'border-info text-info'"
+                        :disabled="isAdded(c.mpn)" @click="add(c)">
+                  {{ isAdded(c.mpn) ? '✓ added' : '+ Add' }}
+                </button>
+              </td>
             </tr>
           </tbody>
         </table>
