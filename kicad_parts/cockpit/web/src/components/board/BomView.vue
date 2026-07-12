@@ -386,13 +386,19 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                       :title="'lifecycle status: ' + r.risk.lifecycle">{{ r.risk.lifecycle }}</span>
                 <span v-if="r.risk?.single_source" class="badge border-warn text-warn ml-1"
                       title="single-source — only one distributor/LCSC supplies this; add an alternate">1-src</span>
+                <span v-if="r.alternates.length" class="badge border-line text-muted ml-1 alt-badge"
+                      :title="r.alternates.length + ' approved alternate(s)'">⇄{{ r.alternates.length }}</span>
                 <span v-for="m in r.missing" :key="m" class="badge border-err text-err ml-1">not in {{ m }}</span>
               </td>
               <td data-label="Footprint" class="px-2 py-1.5 text-muted font-mono">{{ r.footprint || '—' }}</td>
               <td data-label="LCSC / MPN" class="px-2 py-1.5 text-muted">
-                <span v-if="r.lcsc" class="text-info">{{ r.lcsc }}</span>
-                <span v-if="r.mpn" class="ml-1">{{ r.mpn }}</span>
-                <span v-if="!r.lcsc && !r.mpn" class="text-err">no PN</span>
+                <span class="pn-full">
+                  <span v-if="r.lcsc" class="text-info">{{ r.lcsc }}</span>
+                  <span v-if="r.mpn" class="ml-1">{{ r.mpn }}</span>
+                  <span v-if="!r.lcsc && !r.mpn" class="text-err">no PN</span>
+                </span>
+                <!-- compact: a single fab PN (LCSC, or MPN when there's no LCSC#) -->
+                <span class="pn-compact font-mono" :class="r.lcsc ? 'text-info' : (r.mpn ? 'text-muted' : 'text-err')">{{ r.lcsc || r.mpn || 'no PN' }}</span>
               </td>
               <td data-label="Qty" class="px-2 py-1.5 text-right text-fg">{{ r.qty }}</td>
               <td data-label="Designators" class="px-2 py-1.5 text-muted font-mono max-w-[240px] truncate">
@@ -695,13 +701,16 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
 </template>
 
 <style scoped>
-/* The inline ▸ caret shown only in card mode (the caret column is hidden there). */
-.card-caret { display: none; }
+/* Compact-only bits: the inline ▸ caret, the alternates-count badge, and the single-PN
+   swap are hidden in the wide table and revealed inside the container query below. */
+.card-caret,
+.alt-badge,
+.pn-compact { display: none; }
 
 /* Below ~800px of PANEL width (not viewport — so a split/half-width desktop also gets
-   cards), the 8-column BOM table restyles into a compact card per line: a 3-column grid
-   that packs the 7 fields into 4 tight rows so several parts fit on a phone screen.
-   Child combinators keep this off the nested sourcing/comparison tables. */
+   cards), the BOM table restyles into a compact card per line: 3 tight rows on a
+   1fr/auto/auto grid — identity on the left, status·qty·PN aligned on the right — so
+   several parts fit on a phone screen. Child combinators keep this off the nested tables. */
 @container (max-width: 800px) {
   .bom-table,
   .bom-table > tbody,
@@ -710,10 +719,13 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
   .bom-table > thead { display: none; }
   .bom-table > tbody > tr > td.caret { display: none; }
   .card-caret { display: inline; }
+  .alt-badge { display: inline-flex; }
+  .pn-full { display: none; }              /* verbose LCSC+MPN → one fab PN in the corner */
+  .pn-compact { display: inline; }
 
   .bom-table > tbody > tr.bom-row {
-    display: grid; grid-template-columns: 1fr auto auto; gap: 0 10px; align-items: baseline;
-    border: 1px solid #34363b; border-radius: 8px; margin: 6px; padding: 6px 10px;
+    display: grid; grid-template-columns: 1fr auto auto; gap: 1px 8px; align-items: baseline;
+    border: 1px solid #34363b; border-radius: 8px; margin: 6px; padding: 7px 10px;
     font-size: 12.5px;
   }
   .bom-table > tbody > tr.bom-row > td {
@@ -722,14 +734,15 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
   }
   /* Drop the per-cell labels in compact mode — position + colour carry the meaning. */
   .bom-table > tbody > tr.bom-row > td[data-label]::before { content: ""; }
+  /* Row 1: value (+ badges) · check · ×qty.  Row 2: designators.  Row 3: footprint · PN. */
   .bom-table > tbody > tr.bom-row > td[data-label="Value"]       { grid-column: 1; grid-row: 1; font-weight: 700; font-size: 14px; }
   .bom-table > tbody > tr.bom-row > td[data-label="Check"]       { grid-column: 2; grid-row: 1; text-align: right; }
   .bom-table > tbody > tr.bom-row > td[data-label="Qty"]         { grid-column: 3; grid-row: 1; text-align: right; }
   .bom-table > tbody > tr.bom-row > td[data-label="Qty"]::before { content: "×"; color: #8a8f98; }
-  .bom-table > tbody > tr.bom-row > td[data-label="Footprint"]   { grid-column: 1 / -1; grid-row: 2; color: #8a8f98; }
-  .bom-table > tbody > tr.bom-row > td[data-label="LCSC / MPN"]  { grid-column: 1 / 3; grid-row: 3; }
-  .bom-table > tbody > tr.bom-row > td[data-label="Alts"]        { grid-column: 3; grid-row: 3; text-align: right; }
-  .bom-table > tbody > tr.bom-row > td[data-label="Designators"] { grid-column: 1 / -1; grid-row: 4; color: #8a8f98; font-size: 11.5px; }
+  .bom-table > tbody > tr.bom-row > td[data-label="Designators"] { grid-column: 1 / -1; grid-row: 2; color: #8a8f98; font-size: 11.5px; }
+  .bom-table > tbody > tr.bom-row > td[data-label="Footprint"]   { grid-column: 1 / 3; grid-row: 3; color: #8a8f98; }
+  .bom-table > tbody > tr.bom-row > td[data-label="LCSC / MPN"]  { grid-column: 3; grid-row: 3; text-align: right; white-space: nowrap; max-width: 42vw; overflow: hidden; text-overflow: ellipsis; }
+  .bom-table > tbody > tr.bom-row > td[data-label="Alts"]        { display: none; }   /* → ⇄N badge on the value row */
 
   .bom-table > tbody > tr.bom-detail { margin: -2px 6px 10px; }
   .bom-table > tbody > tr.bom-detail > td.cardfull { padding: 4px 0 0; }
