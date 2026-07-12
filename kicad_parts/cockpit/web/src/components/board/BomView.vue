@@ -379,6 +379,7 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
               <td data-label="Value" class="px-2 py-1.5 font-semibold text-fg">
                 <span class="card-caret text-muted mr-1">{{ expanded[r.group] ? '▾' : '▸' }}</span>
                 {{ r.value || '—' }}
+                <span v-if="r.type" class="text-muted font-normal ml-1.5 text-[11px]">{{ r.type }}</span>
                 <span v-if="r.orientation_sensitive" title="orientation-sensitive — verify pin 1">🧭</span>
                 <span v-if="r.datasheet" title="datasheet + pinout available">📄</span>
                 <span v-if="r.risk?.lifecycle" class="badge ml-1"
