@@ -230,6 +230,10 @@ const hideImg = (e) => { e.target.style.display = 'none' }
 // A short "what is this" label after the value: the enriched distributor description when
 // we have it (richer — e.g. "USB ESD protection"), else the designator-derived part type.
 const typeLabel = (r) => (r.sourcing?.description || r.type || '')
+// R/C/L kind (from the derived type) → lets the alternate search parse the value string for a
+// line that has no part number, instead of a fuzzy keyword search.
+const _KIND = { Resistor: 'resistor', Capacitor: 'capacitor', Inductor: 'inductor' }
+const valueKind = (r) => _KIND[r.type] || ''
 
 // ── alternates editing (persists to .cockpit/bom_alternates.json) ──
 async function saveAlts(r, list) {
@@ -461,6 +465,7 @@ const promoteRow = (r, mpn) => promote(r, mpn, (r.alternates.find((a) => a.mpn =
                       title="single-source — only one distributor/LCSC supplies this; add an alternate">1-src</span>
                 <span v-if="r.alternates.length" class="badge border-line text-muted ml-1 alt-badge"
                       :title="r.alternates.length + ' approved alternate(s)'">⇄{{ r.alternates.length }}</span>
+                <span v-if="r.basic" class="badge border-ok text-ok ml-1" title="JLCPCB Basic part — no assembly setup fee">JLC Basic</span>
                 <span v-for="m in r.missing" :key="m" class="badge border-err text-err ml-1">not in {{ m }}</span>
               </td>
               <td data-label="Footprint" class="px-2 py-1.5 text-muted font-mono">{{ r.footprint || '—' }}</td>
@@ -719,6 +724,7 @@ const promoteRow = (r, mpn) => promote(r, mpn, (r.alternates.find((a) => a.mpn =
                     </button>
                     <div v-show="findOpen[r.group]" class="mt-2">
                       <PartSearch :bid="bid" :match-mpn="r.sourcing?.mpn || ''" :initial-query="findQuery(r)"
+                                  :value="r.value" :kind="valueKind(r)"
                                   addable :added-mpns="userAlts(r).map((a) => a.mpn)"
                                   @add="onAddAlt(r, $event)" />
                     </div>

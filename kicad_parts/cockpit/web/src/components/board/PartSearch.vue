@@ -8,7 +8,9 @@ import { sendJSON, boardUrl } from '../../api'
 const props = defineProps({
   bid: String,
   initialQuery: { type: String, default: '' },
-  matchMpn: { type: String, default: '' },        // auto-prefill the part's own specs
+  matchMpn: { type: String, default: '' },        // auto-prefill from an existing part's specs
+  value: { type: String, default: '' },           // …or parse an R/C/L value when there's no MPN
+  kind: { type: String, default: '' },            // resistor | capacitor | inductor
   addable: { type: Boolean, default: false },      // show "+ Add" and emit `add`
   addedMpns: { type: Array, default: () => [] },   // MPNs already added (→ "✓ added")
 })
@@ -24,12 +26,15 @@ const error = ref('')
 async function run(allowAuto = false) {
   const query = q.value.trim()
   if (!query) return
-  const wantAuto = allowAuto && props.matchMpn && !filters.length   // only the initial search
+  const wantAuto = allowAuto && !filters.length     // the initial search, no manual refine yet
   running.value = true; error.value = ''
+  const body = { q: query, limit: 20, category_id: categoryId.value, filters }
+  if (wantAuto) {                                   // auto-refine from an MPN's specs, else a parsed value
+    if (props.matchMpn) body.match_mpn = props.matchMpn
+    else if (props.value && props.kind) { body.value = props.value; body.kind = props.kind }
+  }
   try {
-    const res = await sendJSON(boardUrl(props.bid, 'bom/search'), 'POST',
-      { q: query, limit: 20, category_id: categoryId.value, filters,
-        match_mpn: wantAuto ? props.matchMpn : '' })
+    const res = await sendJSON(boardUrl(props.bid, 'bom/search'), 'POST', body)
     results.value = res
     if (wantAuto && res.applied?.length) {          // reflect auto-applied specs as chips
       filters.splice(0, filters.length, ...res.applied.map((a) => ({ parameter_id: a.parameter_id, value_id: a.value_id, label: a.label })))
@@ -98,6 +103,7 @@ const hideImg = (e) => { e.target.style.display = 'none' }
               <td class="py-1 pr-2 font-mono text-fg whitespace-nowrap">
                 <a v-if="c.url" :href="c.url" target="_blank" rel="noopener" class="hover:underline">{{ c.mpn }} ↗</a>
                 <span v-else>{{ c.mpn }}</span>
+                <span v-if="c.basic" class="badge border-ok text-ok ml-1" title="JLCPCB Basic — no per-part assembly setup fee">JLC Basic</span>
               </td>
               <td class="py-1 pr-2 text-muted whitespace-nowrap">{{ c.manufacturer }}</td>
               <td class="py-1 pr-2 text-muted">{{ c.description }}</td>

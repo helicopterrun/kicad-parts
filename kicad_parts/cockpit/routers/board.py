@@ -180,13 +180,16 @@ def _bom_with_sourcing(st: BoardState) -> dict:
     parts = st.parts()["parts"]
     by_lcsc = {p["lcsc"]: p for p in parts if p.get("lcsc")}
     by_mpn = {p["part"]: p for p in parts if p.get("part")}
+    from ...sourcing import jlcbasic   # lazy: optional [sourcing] extra
     with_ds = 0
     for r in rows:
-        mpn = (r.get("sourcing") or {}).get("mpn") or r.get("mpn") or ""
+        s = r.get("sourcing") or {}
+        mpn = s.get("mpn") or r.get("mpn") or ""
         p = by_lcsc.get(r.get("lcsc") or "") or (by_mpn.get(mpn) if mpn else None)
         r["datasheet"] = p.get("datasheet") if p else None
         if r["datasheet"]:
             with_ds += 1
+        r["basic"] = jlcbasic.is_basic(mpn, s.get("lcsc") or r.get("lcsc") or "")
     risk = bomsourcing.attach_risk(rows)          # annotates rows + returns counts
     cost = bomsourcing.attach_cost(rows)          # cache-only last-known prices (no network)
     summary = {**data["summary"], **bomsourcing.summarize(rows),
@@ -283,7 +286,9 @@ def bom_search(body: dict = Body(default={}), st: BoardState = Depends(get_state
                if f.get("parameter_id") is not None and f.get("value_id") is not None]
     try:
         return searchmod.search(q, limit=limit, category_id=cat, param_filters=filters or None,
-                                match_mpn=str(body.get("match_mpn") or "") or None)
+                                match_mpn=str(body.get("match_mpn") or "") or None,
+                                value=str(body.get("value") or "") or None,
+                                kind=str(body.get("kind") or "") or None)
     except SourcingError as e:
         raise HTTPException(400, str(e))
 
