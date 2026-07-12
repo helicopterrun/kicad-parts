@@ -136,7 +136,7 @@ function fallbackOffers(r) {
   if (s.distributor_2)
     out.push({ distributor: s.distributor_2, dpn: s.dpn_2, url: s.distributor_2_url })
   if (s.lcsc || r.lcsc)
-    out.push({ distributor: 'LCSC', dpn: s.lcsc || r.lcsc })
+    out.push({ distributor: 'LCSC', dpn: s.lcsc || r.lcsc, url: s.lcsc_url })
   return out
 }
 const userAlts = (r) => r.alternates.filter((a) => a.source === 'user')

@@ -166,6 +166,9 @@ def enrich_line(root: Path, group: str, mpn: str = "", lcsc: str = "") -> dict:
     persistent["mpn"] = resolved
     if (lcsc or "").strip():
         persistent["lcsc"] = lcsc.strip()
+    lcsc_offer = info.offer("LCSC")                    # deep-link the fab source when we have it
+    if lcsc_offer and lcsc_offer.url:
+        persistent["lcsc_url"] = lcsc_offer.url
     persistent["enriched_at"] = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
     line = set_line(root, group, persistent)
     live = {k: fields.get(k) for k in VOLATILE if fields.get(k) is not None}

@@ -103,6 +103,7 @@ def test_enrich_line_resolves_mpn_from_lcsc(tmp_path, monkeypatch):
     res = bomsourcing.enrich_line(tmp_path, GROUP, "", "C51118")    # no MPN — resolve from LCSC
     assert res["found"] and res["resolved_mpn"] == "AP2112K-3.3TRG1"
     assert res["line"]["mpn"] == "AP2112K-3.3TRG1" and res["line"]["lcsc"] == "C51118"
+    assert res["line"]["lcsc_url"] == "http://lcsc/x"               # fab deep-link persisted
     assert [o["distributor"] for o in res["offers"]] == ["DigiKey", "LCSC"]   # prototype + fab
 
 
