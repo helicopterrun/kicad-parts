@@ -37,10 +37,9 @@ const groups = computed(() =>
 const activeGroup = computed(
   () => groups.value.find((g) => g.items.some((i) => i.key === props.modelValue))?.label,
 )
-const currentLabel = computed(() => labelOf(props.modelValue))
 
 const openGroup = ref(null)   // desktop: label of the open dropdown, or null
-const drawerOpen = ref(false) // mobile drawer
+const drawerOpen = defineModel('drawerOpen', { default: false })  // mobile drawer (App owns the ☰)
 
 function select(key) {
   emit('update:modelValue', key)
@@ -71,10 +70,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div data-boardnav class="bg-[#101113] border-b border-line">
-    <!-- DESKTOP: grouped dropdown row (no overflow-x — it would clip the open dropdowns,
-         since overflow-x:auto forces overflow-y:auto per spec) -->
-    <nav class="hidden md:flex items-stretch px-2 flex-wrap">
+  <!-- DESKTOP only: grouped dropdown row. On mobile the whole nav lives in the drawer,
+       which App opens via the header ☰ (v-model:drawerOpen), so this bar is hidden. -->
+  <div data-boardnav class="hidden md:block bg-[#101113] border-b border-line">
+    <!-- no overflow-x — it would clip the open dropdowns (overflow-x:auto forces overflow-y:auto) -->
+    <nav class="flex items-stretch px-2 flex-wrap">
       <template v-for="g in groups" :key="g.label">
         <!-- single-item group → direct button -->
         <button
@@ -118,16 +118,6 @@ onBeforeUnmount(() => {
         </div>
       </template>
     </nav>
-
-    <!-- MOBILE: hamburger + current tab -->
-    <div class="flex md:hidden items-center gap-2 px-3 py-2">
-      <button
-        @click.stop="drawerOpen = true"
-        class="text-fg text-xl leading-none px-2 py-1 -ml-1"
-        aria-label="Open navigation"
-      >☰</button>
-      <span class="font-semibold text-fg truncate">{{ currentLabel }}</span>
-    </div>
   </div>
 
   <!-- MOBILE drawer -->
@@ -140,6 +130,10 @@ onBeforeUnmount(() => {
         <div class="flex items-center justify-between px-4 py-2 mb-1">
           <span class="font-bold text-fg">Navigate</span>
           <button @click="drawerOpen = false" class="text-muted text-lg leading-none px-2" aria-label="Close">✕</button>
+        </div>
+        <!-- board working-set: section toggle, board picker, git sync, audit status -->
+        <div v-if="$slots['drawer-top']" class="px-3 pb-3 mb-1 border-b border-line">
+          <slot name="drawer-top" />
         </div>
         <div v-for="g in groups" :key="g.label" class="mb-1">
           <div v-if="showHeader(g)" class="px-4 py-1.5 text-[11px] uppercase tracking-wide text-muted">
