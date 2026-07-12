@@ -167,6 +167,54 @@ def test_enrich_line_not_found(tmp_path, monkeypatch):
     assert GROUP not in bomsourcing.read(tmp_path)                  # nothing persisted
 
 
+# ── promote an alternate to primary (swap, not overwrite) ─────────────────────
+def test_promote_swaps_primary_and_demotes_old(tmp_path, monkeypatch):
+    bomsourcing.set_line(tmp_path, GROUP, {"mpn": "AAA", "manufacturer": "Acme", "lcsc": "C1"})
+    bomsourcing.set_alternates(tmp_path, GROUP, [{"mpn": "BBB", "lcsc": "C2", "reason": "cheaper"}])
+    info = PartInfo(mpn="BBB", manufacturer="Beta", package="SOT-23", source="DigiKey",
+                    offers=[Offer("DigiKey", dpn="D2", stock=10, price_breaks=[PriceBreak(1, 0.2)])])
+    monkeypatch.setattr("kicad_parts.sourcing.enrich", lambda mpn: info)
+
+    res = bomsourcing.promote(tmp_path, GROUP, "BBB", "C2")
+    assert res["promoted"] and res["resolved_mpn"] == "BBB"
+    line = bomsourcing.read(tmp_path)[GROUP]
+    assert line["mpn"] == "BBB" and line["lcsc"] == "C2"          # new primary
+    assert line["manufacturer"] == "Beta"                        # replaced, not merged (no stale Acme)
+    alt = {a["mpn"]: a for a in line["alternates"]}
+    assert "AAA" in alt and "BBB" not in alt                      # old primary demoted, promoted removed
+    assert alt["AAA"]["lcsc"] == "C1" and alt["AAA"]["reason"] == "was primary"
+
+
+def test_promote_clears_stale_part_fields(tmp_path, monkeypatch):
+    bomsourcing.set_line(tmp_path, GROUP, {"mpn": "AAA", "lcsc": "C1", "eccn": "EAR99"})
+    info = PartInfo(mpn="BBB", manufacturer="Beta", source="DigiKey", offers=[Offer("DigiKey", dpn="D2")])
+    monkeypatch.setattr("kicad_parts.sourcing.enrich", lambda mpn: info)
+    bomsourcing.promote(tmp_path, GROUP, "BBB")                   # new part has no LCSC
+    line = bomsourcing.read(tmp_path)[GROUP]
+    assert line["mpn"] == "BBB"
+    assert "lcsc" not in line and "eccn" not in line             # old part's LCSC#/ECCN don't linger
+
+
+def test_promote_preserves_policy_and_other_alternates(tmp_path, monkeypatch):
+    bomsourcing.set_line(tmp_path, GROUP, {"mpn": "AAA", "do_not_substitute": True})
+    bomsourcing.set_alternates(tmp_path, GROUP, [{"mpn": "BBB"}, {"mpn": "CCC"}])
+    info = PartInfo(mpn="BBB", source="DigiKey", offers=[Offer("DigiKey", dpn="D2")])
+    monkeypatch.setattr("kicad_parts.sourcing.enrich", lambda mpn: info)
+    bomsourcing.promote(tmp_path, GROUP, "BBB")
+    line = bomsourcing.read(tmp_path)[GROUP]
+    assert line.get("do_not_substitute") is True                 # line policy survives a part change
+    assert [a["mpn"] for a in line["alternates"]] == ["AAA", "CCC"]   # AAA demoted-in front, CCC kept, BBB out
+
+
+def test_promote_not_found_leaves_line_unchanged(tmp_path, monkeypatch):
+    bomsourcing.set_line(tmp_path, GROUP, {"mpn": "AAA"})
+    monkeypatch.setattr("kicad_parts.sourcing.enrich", lambda mpn: None)
+    monkeypatch.setattr("kicad_parts.sourcing.lcsc.resolve", lambda pn, **kw: None)
+    res = bomsourcing.promote(tmp_path, GROUP, "NOPE")
+    assert res["promoted"] is False
+    assert bomsourcing.read(tmp_path)[GROUP]["mpn"] == "AAA"      # unchanged
+
+
 # ── enrich from an LCSC part number (resolve MPN first) ───────────────────────
 LCSC_DATA = {"mpn": "AP2112K-3.3TRG1", "manufacturer": "DIODES", "package": "SOT-25-5",
              "lcsc": "C51118",

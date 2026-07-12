@@ -184,8 +184,11 @@ function fallbackOffers(r) {
   if (s.lcsc || r.lcsc) add('LCSC', s.lcsc || r.lcsc, s.lcsc_url)
   return out
 }
-const userAlts = (r) => r.alternates.filter((a) => a.source === 'user')
-const libAlts = (r) => r.alternates.filter((a) => a.source === 'approved')
+// Don't list the current primary among the alternates (it can appear there after a promote,
+// or as a library seed that matches the chosen part).
+const primaryMpn = (r) => (r.sourcing?.mpn || r.mpn || '').toLowerCase()
+const userAlts = (r) => r.alternates.filter((a) => a.source === 'user' && a.mpn.toLowerCase() !== primaryMpn(r))
+const libAlts = (r) => r.alternates.filter((a) => a.source === 'approved' && a.mpn.toLowerCase() !== primaryMpn(r))
 function orientUrl(ref) { return boardUrl(props.bid, `part/orient.svg?ref=${encodeURIComponent(ref)}`) }
 // Product photo for the chosen MPN (cached locally on first view; LCSC# as fallback).
 function partImg(r) {
@@ -267,14 +270,20 @@ async function compareAll(r) {
   }
   compare[r.group].running = false
 }
-async function useAlternate(r, mpn) {        // promote an alternate to the chosen (committed) part
+// Make an alternate the primary part; the backend demotes the current primary into the
+// alternates (a swap). `lcsc` carries the alt's fab PN so the new primary keeps its LCSC#.
+async function promote(r, mpn, lcsc = '') {
+  if (!mpn || busy.value) return
   busy.value = true; err.value = ''
   try {
-    const resp = await sendJSON(boardUrl(props.bid, 'bom/enrich'), 'POST', { group: r.group, mpn })
+    const resp = await sendJSON(boardUrl(props.bid, 'bom/promote'), 'POST', { group: r.group, mpn, lcsc })
     data.value = { rows: resp.rows, summary: resp.summary }
-    if (resp.result?.found) { liveData[r.group] = { live: resp.result.live, offers: resp.result.offers }; enrichDraft[r.group] = mpn }
+    if (resp.result?.found) { liveData[r.group] = { live: resp.result.live, offers: resp.result.offers }; enrichDraft[r.group] = resp.result.resolved_mpn || mpn }
+    else err.value = resp.result?.reason || `could not source ${mpn}`
   } catch (e) { err.value = String(e) } finally { busy.value = false }
 }
+// Compare-table "use" only has the MPN; look up the alt's LCSC# so it isn't dropped.
+const promoteRow = (r, mpn) => promote(r, mpn, (r.alternates.find((a) => a.mpn === mpn) || {}).lcsc || '')
 </script>
 
 <template>
@@ -611,7 +620,9 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                       <div v-for="a in libAlts(r)" :key="a.mpn" class="flex gap-2 items-center text-[11px] py-0.5">
                         <span class="badge border-line text-muted">lib</span>
                         <span class="font-mono text-fg">{{ a.mpn }}</span>
-                        <span class="text-muted truncate">{{ a.reason }}</span>
+                        <span class="text-muted truncate flex-1">{{ a.reason }}</span>
+                        <button class="chip border-info text-info !py-0 !px-1.5" :disabled="busy"
+                                title="make this the primary part (current primary → alternate)" @click="promote(r, a.mpn, a.lcsc)">↑ primary</button>
                       </div>
                     </div>
                     <div v-for="a in userAlts(r)" :key="a.mpn" class="flex gap-2 items-center text-[11px] py-0.5">
@@ -619,6 +630,8 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                       <span class="font-mono text-fg">{{ a.mpn }}</span>
                       <span v-if="a.lcsc" class="text-info">{{ a.lcsc }}</span>
                       <span class="text-muted truncate flex-1">{{ a.reason }}</span>
+                      <button class="chip border-info text-info !py-0 !px-1.5" :disabled="busy"
+                              title="make this the primary part (current primary → alternate)" @click="promote(r, a.mpn, a.lcsc)">↑ primary</button>
                       <button class="text-muted hover:text-err px-1" title="remove" @click="removeAlt(r, a.mpn)">✕</button>
                     </div>
                     <div v-if="!libAlts(r).length && !userAlts(r).length" class="text-muted text-[11px] mb-2">
@@ -683,7 +696,7 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                           </td>
                           <td class="py-1">
                             <button v-if="row.kind === 'alt' && !row.notFound" class="chip border-ok text-ok"
-                                    :disabled="busy" @click="useAlternate(r, row.mpn)" title="make this the chosen part">use</button>
+                                    :disabled="busy" @click="promoteRow(r, row.mpn)" title="make this the primary part (current primary → alternate)">use</button>
                           </td>
                         </tr>
                       </tbody>

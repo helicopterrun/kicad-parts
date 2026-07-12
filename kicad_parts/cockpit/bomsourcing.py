@@ -62,6 +62,28 @@ def set_line(root: Path, group: str, fields: dict) -> dict:
     return line
 
 
+# Line-level policy that survives a change of the chosen part (unlike part-specific fields).
+_POLICY_KEYS = ("do_not_substitute",)
+
+
+def commit_primary(root: Path, group: str, fields: dict) -> dict:
+    """REPLACE a line's committed sourcing with `fields` (volatile dropped), preserving only
+    its alternates + line policy. Used when the *chosen part changes* (promote), so stale
+    part-specific fields from the previous part — old LCSC#, compliance, datasheet — don't
+    linger. (Contrast with set_line, which merges, for same-part refresh / manual edits.)"""
+    data = read(root)
+    old = data.get(group, {})
+    line = {k: v for k, v in fields.items() if k not in VOLATILE and v not in ("", None)}
+    if old.get("alternates"):
+        line["alternates"] = old["alternates"]
+    for k in _POLICY_KEYS:
+        if old.get(k) is not None:
+            line[k] = old[k]
+    data[group] = line
+    _write(root, data)
+    return line
+
+
 def set_alternates(root: Path, group: str, alternates: list) -> dict:
     """Replace a line's approved alternates (each {mpn, lcsc, reason}); empty list clears
     them, and drops the line entirely if it holds nothing else."""
@@ -296,13 +318,9 @@ def _enrich_part(mpn: str, lcsc: str):
     return info, mpn
 
 
-def enrich_line(root: Path, group: str, mpn: str = "", lcsc: str = "") -> dict:
-    """Enrich a line and COMMIT its snapshot to the overlay. Accepts an MPN or an LCSC#
-    (resolved to an MPN). Returns {found, line, live, offers, resolved_mpn}."""
-    info, resolved = _enrich_part(mpn, lcsc)
-    if info is None:
-        return {"found": False, "mpn": resolved,
-                "reason": "no MPN given/resolved, or no distributor carries it"}
+def _persistent_fields(info, resolved: str, lcsc: str) -> tuple[dict, dict]:
+    """Project an enriched PartInfo onto the committed BOM fields. Returns (persistent, all)
+    where `persistent` drops the volatile stock/price (fetched live) and `all` keeps them."""
     fields = info.to_bom_fields(prefer=("DigiKey", "Mouser"))   # LCSC has its own field, not a slot
     persistent = {k: v for k, v in fields.items() if k not in VOLATILE}
     persistent["mpn"] = resolved
@@ -312,10 +330,46 @@ def enrich_line(root: Path, group: str, mpn: str = "", lcsc: str = "") -> dict:
     if lcsc_offer and lcsc_offer.url:
         persistent["lcsc_url"] = lcsc_offer.url
     persistent["enriched_at"] = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    return persistent, fields
+
+
+def enrich_line(root: Path, group: str, mpn: str = "", lcsc: str = "") -> dict:
+    """Enrich a line and COMMIT its snapshot to the overlay (merging onto any manual edits).
+    Accepts an MPN or an LCSC# (resolved to an MPN). Returns {found, line, live, offers,
+    resolved_mpn}."""
+    info, resolved = _enrich_part(mpn, lcsc)
+    if info is None:
+        return {"found": False, "mpn": resolved,
+                "reason": "no MPN given/resolved, or no distributor carries it"}
+    persistent, fields = _persistent_fields(info, resolved, lcsc)
     line = set_line(root, group, persistent)
     live = {k: fields.get(k) for k in VOLATILE if fields.get(k) is not None}
     return {"found": True, "line": line, "live": live, "resolved_mpn": resolved,
             "offers": [_offer_dict(o) for o in info.offers]}
+
+
+def promote(root: Path, group: str, mpn: str = "", lcsc: str = "") -> dict:
+    """Make `mpn` the line's PRIMARY part and demote the current primary into the alternates
+    (a swap, not an overwrite). Enriches the new primary fresh — replacing stale part fields
+    — and rebuilds the alternates: the promoted part is removed and the old primary prepended
+    (reason 'was primary'). Returns {promoted, found, line, live, offers, resolved_mpn}."""
+    old = read(root).get(group, {})
+    old_mpn, old_lcsc = old.get("mpn", ""), old.get("lcsc", "")
+    info, resolved = _enrich_part(mpn, lcsc)
+    if info is None:
+        return {"promoted": False, "found": False, "mpn": resolved or mpn,
+                "reason": "no MPN given/resolved, or no distributor carries it"}
+    persistent, fields = _persistent_fields(info, resolved, lcsc)
+    commit_primary(root, group, persistent)            # REPLACE sourcing, keep alternates + policy
+    # Rebuild the alternates: drop the promoted part, prepend the demoted old primary.
+    alts = [a for a in old.get("alternates", []) if a.get("mpn", "").lower() != resolved.lower()]
+    if old_mpn and old_mpn.lower() != resolved.lower() and \
+            not any(a.get("mpn", "").lower() == old_mpn.lower() for a in alts):
+        alts.insert(0, {"mpn": old_mpn, "lcsc": old_lcsc, "reason": "was primary"})
+    line = set_alternates(root, group, alts)
+    live = {k: fields.get(k) for k in VOLATILE if fields.get(k) is not None}
+    return {"promoted": True, "found": True, "resolved_mpn": resolved, "line": line,
+            "live": live, "offers": [_offer_dict(o) for o in info.offers]}
 
 
 def preview(mpn: str = "", lcsc: str = "") -> dict:

@@ -237,6 +237,22 @@ def enrich_line(body: dict = Body(default={}), st: BoardState = Depends(get_stat
     return {"result": result, **_bom_with_sourcing(st)}
 
 
+@router.post("/bom/promote")
+def promote_line(body: dict = Body(default={}), st: BoardState = Depends(get_state)):
+    """Promote an alternate to the line's primary part, demoting the current primary into the
+    alternates. Body: {group, mpn?, lcsc?}."""
+    group = (body or {}).get("group", "")
+    mpn = ((body or {}).get("mpn") or "").strip()
+    lcsc = ((body or {}).get("lcsc") or "").strip()
+    if not group or not (mpn or lcsc):
+        raise HTTPException(400, "group and one of mpn / lcsc are required")
+    try:
+        result = bomsourcing.promote(st.cfg.root, group, mpn, lcsc)
+    except Exception as e:  # noqa: BLE001 — surface credential/API errors to the UI
+        raise HTTPException(502, f"promote failed: {e}")
+    return {"result": result, **_bom_with_sourcing(st)}
+
+
 @router.post("/bom/search")
 def bom_search(body: dict = Body(default={}), st: BoardState = Depends(get_state)):
     """Faceted keyword search for candidate alternates (DigiKey). Body: {q, limit?,
