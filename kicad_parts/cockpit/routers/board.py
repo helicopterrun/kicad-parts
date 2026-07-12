@@ -233,7 +233,8 @@ def bom_search(body: dict = Body(default={}), st: BoardState = Depends(get_state
     filters = [(f.get("parameter_id"), f.get("value_id")) for f in (body.get("filters") or [])
                if f.get("parameter_id") is not None and f.get("value_id") is not None]
     try:
-        return searchmod.search(q, limit=limit, category_id=cat, param_filters=filters or None)
+        return searchmod.search(q, limit=limit, category_id=cat, param_filters=filters or None,
+                                match_mpn=str(body.get("match_mpn") or "") or None)
     except SourcingError as e:
         raise HTTPException(400, str(e))
 

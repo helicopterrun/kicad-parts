@@ -35,6 +35,39 @@ def test_search_ranks_dedupes_and_returns_facets(tmp_path, monkeypatch):
     assert [c["mpn"] for c in res["candidates"]] == ["ACT-HI", "ACT-LO", "OBS1"]
     assert res["candidates"][0]["stock"] == 5000 and res["candidates"][0]["price_1"] == 0.1
     assert res["facets"] == _FACETS          # parametric refine options surfaced
+    assert res["applied"] == []              # nothing auto-applied without match_mpn
+
+
+def test_auto_filters_matches_defining_params_only():
+    facets = [
+        {"parameter_id": 2049, "name": "Capacitance", "category_id": 60,
+         "values": [{"id": "10 µF", "name": "10 µF", "count": 5}, {"id": "0.1 µF", "name": "0.1 µF", "count": 3}]},
+        {"parameter_id": 3, "name": "Tolerance", "category_id": 60,
+         "values": [{"id": "1340", "name": "±10%", "count": 9}]},
+        {"parameter_id": 99, "name": "Mounting Type", "category_id": 60,   # not defining → skipped
+         "values": [{"id": "smd", "name": "Surface Mount", "count": 1}]},
+    ]
+    params = {"Capacitance": "10 µF", "Tolerance": "±10%", "Mounting Type": "Surface Mount"}
+    got = searchmod._auto_filters(params, facets)
+    assert [(a["parameter_id"], a["value_id"]) for a in got] == [(2049, "10 µF"), (3, "1340")]
+
+
+def test_search_auto_applies_part_specs(tmp_path, monkeypatch):
+    monkeypatch.setattr(cache, "cache_dir", lambda: tmp_path)
+    monkeypatch.setattr("kicad_parts.sourcing.config.have_digikey", lambda: True)
+    facets = [{"parameter_id": 2049, "name": "Capacitance", "category_id": 60,
+               "values": [{"id": "10 µF", "name": "10 µF", "count": 5}]}]
+    calls = []
+    def fake_dk(q, limit=12, *, category_id=None, param_filters=None):
+        calls.append(param_filters)
+        return ([_pi("NARROWED")] if param_filters else [_pi("BROAD")]), facets
+    monkeypatch.setattr("kicad_parts.sourcing.digikey.search", fake_dk)
+    monkeypatch.setattr("kicad_parts.sourcing.search.enrich",
+                        lambda mpn: PartInfo(mpn=mpn, parameters={"Capacitance": "10 µF"}))
+    res = searchmod.search("cap", match_mpn="SOMEMPN")
+    assert [c["mpn"] for c in res["candidates"]] == ["NARROWED"]        # the auto-refined set
+    assert [(a["parameter_id"], a["value_id"]) for a in res["applied"]] == [(2049, "10 µF")]
+    assert len(calls) == 2                                              # keyword + refined search
 
 
 def test_search_passes_filters_to_digikey(tmp_path, monkeypatch):
@@ -50,7 +83,7 @@ def test_search_passes_filters_to_digikey(tmp_path, monkeypatch):
 
 
 def test_search_empty_query_is_empty():
-    assert searchmod.search("   ") == {"candidates": [], "facets": []}
+    assert searchmod.search("   ") == {"candidates": [], "facets": [], "applied": []}
 
 
 def test_search_requires_credentials(monkeypatch):

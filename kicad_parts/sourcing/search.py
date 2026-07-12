@@ -9,11 +9,40 @@ then enriched/compared through the normal multi-distributor path.
 from __future__ import annotations
 
 from . import cache, config, digikey
-from .engine import SourcingError
+from .engine import SourcingError, enrich
 from .model import PartInfo
 
 # In-stock + active parts should float to the top of the candidate list.
 _LIFE_RANK = {"Active": 0, "NRND": 1, "Unknown": 2, "EOL": 3, "Obsolete": 4}
+
+# Parameters that define an equivalent part — auto-applied from the part's own specs so the
+# first result set is on-spec (Capacitance = "10 µF", etc.) rather than a fuzzy keyword match.
+_DEFINING = {"Capacitance", "Resistance", "Inductance", "Voltage - Rated", "Tolerance",
+             "Temperature Coefficient", "Power (Watts)", "Current Rating (Amps)",
+             "Current - Rated (Max)"}
+
+
+def _norm(s) -> str:
+    return "".join(str(s).lower().split())
+
+
+def _auto_filters(params: dict, facets: list) -> list[dict]:
+    """Match a part's own parameter values to the search's facet values, so we can pre-apply
+    the defining specs (value, voltage, tolerance, dielectric…)."""
+    out = []
+    for f in facets:
+        if f["name"] not in _DEFINING:
+            continue
+        pv = params.get(f["name"])
+        if not pv or pv == "-":
+            continue
+        target = _norm(pv)
+        for v in f["values"]:
+            if _norm(v["name"]) == target or _norm(v["id"]) == target:
+                out.append({"parameter_id": f["parameter_id"], "value_id": v["id"],
+                            "category_id": f["category_id"], "label": f'{f["name"]}: {v["name"]}'})
+                break
+    return out
 
 
 def _candidate(info: PartInfo) -> dict:
@@ -34,26 +63,43 @@ def _candidate(info: PartInfo) -> dict:
     }
 
 
-def search(keywords: str, limit: int = 15, *, category_id=None, param_filters=None) -> dict:
-    """{candidates, facets} for `keywords`. `param_filters` (list of (parameter_id, value_id)
-    within `category_id`, from a prior result's facets) narrows to an exact spec. Candidates
-    are active + in-stock first; facets are DigiKey's parametric refine options. Cached ~1h.
-    Raises SourcingError without DigiKey credentials."""
+def search(keywords: str, limit: int = 15, *, category_id=None, param_filters=None,
+           match_mpn=None) -> dict:
+    """{candidates, facets, applied} for `keywords`. `param_filters` (list of (parameter_id,
+    value_id) within `category_id`, from a prior result's facets) narrows to an exact spec.
+    When `match_mpn` is given and no explicit filters are set, the defining specs of that
+    part are auto-applied (returned in `applied`). Candidates are active + in-stock first.
+    Cached ~1h. Raises SourcingError without DigiKey credentials."""
     keywords = (keywords or "").strip()
     if not keywords:
-        return {"candidates": [], "facets": []}
+        return {"candidates": [], "facets": [], "applied": []}
     if not config.have_digikey():
         raise SourcingError(
             "part search needs DigiKey credentials — set digikey_* in "
             f"{config.secrets_path()} (see secrets.yaml.example)")
 
-    key = f"search:dk:{keywords.lower()}:{limit}:{category_id}:{sorted(param_filters or [])}"
+    auto_key = match_mpn if not param_filters else ""
+    key = f"search:dk:{keywords.lower()}:{limit}:{category_id}:{sorted(param_filters or [])}:{auto_key}"
     hit = cache.get(key, ttl=3600)          # searches are stable enough to cache for an hour
     if hit is not None:
         return hit
 
     infos, facets = digikey.search(keywords, limit=limit, category_id=category_id,
                                    param_filters=param_filters)
+    applied = []
+    if match_mpn and not param_filters:     # auto-refine to the part's own defining specs
+        try:
+            part = enrich(match_mpn)
+        except SourcingError:
+            part = None
+        auto = _auto_filters(part.parameters, facets) if part and part.parameters else []
+        if auto:
+            infos2, facets2 = digikey.search(
+                keywords, limit=limit, category_id=auto[0]["category_id"],
+                param_filters=[(a["parameter_id"], a["value_id"]) for a in auto])
+            if infos2:                       # only apply if it didn't nuke the result set
+                infos, facets, applied = infos2, facets2, auto
+
     cand, seen = [], set()
     for info in infos:
         k = info.mpn.strip().lower()
@@ -61,6 +107,6 @@ def search(keywords: str, limit: int = 15, *, category_id=None, param_filters=No
             seen.add(k)
             cand.append(_candidate(info))
     cand.sort(key=lambda c: (_LIFE_RANK.get(c["lifecycle"], 2), -(c["stock"] or 0)))
-    out = {"candidates": cand, "facets": facets}
+    out = {"candidates": cand, "facets": facets, "applied": applied}
     cache.put(key, out)
     return out

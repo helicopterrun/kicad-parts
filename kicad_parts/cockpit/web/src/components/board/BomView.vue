@@ -205,14 +205,21 @@ function toggleFind(r) {
   f.open = !f.open
   if (f.open && !f.q) f.q = [r.value, r.sourcing?.package_size].filter(Boolean).join(' ').trim()
 }
-async function runFind(r) {
+async function runFind(r, allowAuto = false) {
   const f = findFor(r.group)
   const q = (f.q || '').trim()
   if (!q) return
+  const wantAuto = allowAuto && !f.filters.length   // auto-prefill only the initial search
   f.running = true; f.error = ''
   try {
-    f.results = await sendJSON(boardUrl(props.bid, 'bom/search'), 'POST',
-      { q, limit: 15, category_id: f.category_id, filters: f.filters })
+    const res = await sendJSON(boardUrl(props.bid, 'bom/search'), 'POST',
+      { q, limit: 15, category_id: f.category_id, filters: f.filters,
+        match_mpn: wantAuto ? (r.sourcing?.mpn || '') : '' })
+    f.results = res
+    if (wantAuto && res.applied?.length) {          // reflect the auto-applied specs as chips
+      f.filters = res.applied.map((a) => ({ parameter_id: a.parameter_id, value_id: a.value_id, label: a.label }))
+      f.category_id = res.applied[0].category_id
+    }
   } catch (e) { f.error = String(e) } finally { f.running = false }
 }
 // Toggle a parametric refine (e.g. Capacitance = "10 µF") and re-search on-spec.
@@ -403,6 +410,7 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                       <a v-if="r.sourcing.datasheet_url" :href="r.sourcing.datasheet_url" target="_blank"
                          class="text-info">datasheet ↗</a>
                     </div>
+                    <div v-if="r.sourcing.description" class="text-[11px] text-fg mt-1">{{ r.sourcing.description }}</div>
                     <div class="flex gap-x-3 flex-wrap text-[10px] text-muted mt-1">
                       <span v-if="r.sourcing.rohs">RoHS {{ r.sourcing.rohs }}</span>
                       <span v-if="r.sourcing.reach">REACH {{ r.sourcing.reach }}</span>
@@ -573,7 +581,7 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                       🔍 {{ findFor(r.group).open ? 'Hide search' : 'Find alternates' }}
                     </button>
                     <div v-if="findFor(r.group).open" class="mt-2 border border-line rounded-md p-2 bg-[#17181b]">
-                      <form class="flex gap-1.5 flex-wrap items-center" @submit.prevent="runFind(r)">
+                      <form class="flex gap-1.5 flex-wrap items-center" @submit.prevent="runFind(r, true)">
                         <input v-model="find[r.group].q" placeholder="e.g. 10uF 0402 X7R 16V"
                                class="bg-[#2d2f34] border border-line rounded px-2 py-1 flex-1 min-w-[160px]" />
                         <button class="btn" type="submit" :disabled="findFor(r.group).running">
