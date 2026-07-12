@@ -81,6 +81,12 @@ def git_commit(body: dict = Body(default={}), st: BoardState = Depends(get_state
     return gitinfo.commit(st.cfg.root, (body or {}).get("message", ""))
 
 
+@router.post("/git/push")
+def git_push(st: BoardState = Depends(get_state)):
+    """Push the current branch to its upstream (syncs committed dashboard edits to GitHub)."""
+    return gitinfo.push(st.cfg.root)
+
+
 @router.get("/tabs")
 def tabs(st: BoardState = Depends(get_state)):
     return [{"title": t.title} for t in st.cfg.sidecar_tabs]

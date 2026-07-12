@@ -83,3 +83,27 @@ def test_commit_nothing_to_commit_on_clean_tree(tmp_path):
 def test_commit_on_non_repo(tmp_path):
     r = gitinfo.commit(tmp_path, "msg")
     assert r == {"is_repo": False, "committed": False, "error": "not a git repo"}
+
+
+def test_push_sends_ahead_commits_to_upstream(tmp_path):
+    # bare "remote" + a working clone that tracks it
+    bare = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "--bare", "-q", str(bare)], check=True)
+    work = tmp_path / "work"
+    subprocess.run(["git", "clone", "-q", str(bare), str(work)], check=True)
+    git = _repo(work)                      # (re)sets user; clone already has origin
+    (work / "a.txt").write_text("x")
+    git("add", "-A")
+    git("commit", "-qm", "init")
+    git("push", "-q", "-u", "origin", "HEAD")
+    # a new local commit → ahead by 1
+    (work / "a.txt").write_text("y")
+    git("commit", "-qam", "change")
+    assert gitinfo.status(work)["ahead"] == 1
+    r = gitinfo.push(work)
+    assert r["pushed"] is True and r["ahead"] == 0
+
+
+def test_push_on_non_repo(tmp_path):
+    r = gitinfo.push(tmp_path)
+    assert r == {"is_repo": False, "pushed": False, "error": "not a git repo"}

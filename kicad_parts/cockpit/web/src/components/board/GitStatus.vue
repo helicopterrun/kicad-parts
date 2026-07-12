@@ -59,6 +59,15 @@ async function commit() {
   } catch { flash.value = 'commit failed' }
   finally { busy.value = ''; setTimeout(() => (flash.value = ''), 5000) }
 }
+async function push() {
+  if (!props.bid || busy.value) return
+  busy.value = 'push'; flash.value = ''
+  try {
+    st.value = await sendJSON(boardUrl(props.bid, 'git/push'), 'POST', {})
+    flash.value = st.value?.pushed ? 'pushed ✓' : (st.value?.error || 'push failed')
+  } catch { flash.value = 'push failed' }
+  finally { busy.value = ''; setTimeout(() => (flash.value = ''), 6000) }
+}
 async function pull() {
   if (!props.bid || busy.value) return
   busy.value = 'pull'; flash.value = ''
@@ -93,6 +102,7 @@ const title = computed(() => {
           v.upstream ? `tracking ${v.upstream}` : 'no upstream'].filter(Boolean).join('\n')
 })
 const canPull = computed(() => s.value.is_repo && s.value.behind > 0 && !s.value.dirty)
+const canPush = computed(() => s.value.is_repo && s.value.ahead > 0)   // ahead>0 ⇒ has upstream
 </script>
 
 <template>
@@ -108,6 +118,10 @@ const canPull = computed(() => s.value.is_repo && s.value.behind > 0 && !s.value
             :title="`commit ${s.dirty_count} change(s) from the cockpit`">Commit</button>
     <button v-if="canPull" class="btn btn-primary !py-0.5 !px-2 text-xs" :disabled="!!busy" @click="pull">
       {{ busy === 'pull' ? 'Pulling…' : 'Pull' }}
+    </button>
+    <button v-if="canPush" class="btn btn-primary !py-0.5 !px-2 text-xs" :disabled="!!busy" @click="push"
+            :title="`push ${s.ahead} commit(s) to ${s.upstream}`">
+      {{ busy === 'push' ? 'Pushing…' : `Push ↑${s.ahead}` }}
     </button>
     <span v-if="flash" class="text-xs text-muted whitespace-nowrap">{{ flash }}</span>
     <!-- inline commit form (wraps to its own line) -->

@@ -108,6 +108,19 @@ def commit(root: Path, message: str) -> dict:
     return s
 
 
+def push(root: Path) -> dict:
+    """Push the current branch to its upstream (network). Returns status + {pushed, error}.
+    Surfaces git's own error (no upstream, rejected non-ff, auth) instead of forcing."""
+    if not _is_repo(root):
+        return {"is_repo": False, "pushed": False, "error": "not a git repo"}
+    ok, _, err = _git(root, "push", "--quiet", timeout=_NET_TIMEOUT)
+    s = status(root)
+    s["pushed"] = ok
+    if not ok:
+        s["error"] = err or "git push failed (no upstream, rejected, or auth)"
+    return s
+
+
 def pull(root: Path) -> dict:
     """Fast-forward pull (network). Refuses a non-ff or dirty tree rather than merging.
     Returns status plus {pulled, changed_commits, error}."""
