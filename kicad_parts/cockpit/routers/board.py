@@ -129,10 +129,24 @@ _CSV = "text/csv; charset=utf-8"
 
 
 def _bom_with_sourcing(st: BoardState) -> dict:
-    """CAD-derived BOM (cached) + the committed per-line sourcing overlay."""
+    """The unified component view: CAD-derived BOM (cached) + committed sourcing overlay +
+    the datasheet facet joined on LCSC#/MPN from the Parts overview, so every line carries
+    assembly + sourcing + datasheet together."""
     data = st.bom()
     rows = bomsourcing.overlay(data["rows"], st.cfg.root)
-    return {"rows": rows, "summary": {**data["summary"], **bomsourcing.summarize(rows)}}
+    parts = st.parts()["parts"]
+    by_lcsc = {p["lcsc"]: p for p in parts if p.get("lcsc")}
+    by_mpn = {p["part"]: p for p in parts if p.get("part")}
+    with_ds = 0
+    for r in rows:
+        mpn = (r.get("sourcing") or {}).get("mpn") or r.get("mpn") or ""
+        p = by_lcsc.get(r.get("lcsc") or "") or (by_mpn.get(mpn) if mpn else None)
+        r["datasheet"] = p.get("datasheet") if p else None
+        if r["datasheet"]:
+            with_ds += 1
+    summary = {**data["summary"], **bomsourcing.summarize(rows),
+               "with_datasheet": with_ds, "without_datasheet": len(rows) - with_ds}
+    return {"rows": rows, "summary": summary}
 
 
 @router.get("/bom")
