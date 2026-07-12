@@ -75,6 +75,12 @@ def git_pull(st: BoardState = Depends(get_state)):
     return gitinfo.pull(st.cfg.root)
 
 
+@router.post("/git/commit")
+def git_commit(body: dict = Body(default={}), st: BoardState = Depends(get_state)):
+    """Stage all + commit the working tree (dashboard-side edits). Local only, no push."""
+    return gitinfo.commit(st.cfg.root, (body or {}).get("message", ""))
+
+
 @router.get("/tabs")
 def tabs(st: BoardState = Depends(get_state)):
     return [{"title": t.title} for t in st.cfg.sidecar_tabs]
