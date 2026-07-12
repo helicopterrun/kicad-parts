@@ -62,6 +62,28 @@ def set_line(root: Path, group: str, fields: dict) -> dict:
     return line
 
 
+# Line-level policy that survives a change of the chosen part (unlike part-specific fields).
+_POLICY_KEYS = ("do_not_substitute", "preferred_supplier")
+
+
+def commit_primary(root: Path, group: str, fields: dict) -> dict:
+    """REPLACE a line's committed sourcing with `fields` (volatile dropped), preserving only
+    its alternates + line policy. Used when the *chosen part changes* (promote), so stale
+    part-specific fields from the previous part — old LCSC#, compliance, datasheet — don't
+    linger. (Contrast with set_line, which merges, for same-part refresh / manual edits.)"""
+    data = read(root)
+    old = data.get(group, {})
+    line = {k: v for k, v in fields.items() if k not in VOLATILE and v not in ("", None)}
+    if old.get("alternates"):
+        line["alternates"] = old["alternates"]
+    for k in _POLICY_KEYS:
+        if old.get(k) is not None:
+            line[k] = old[k]
+    data[group] = line
+    _write(root, data)
+    return line
+
+
 def set_alternates(root: Path, group: str, alternates: list) -> dict:
     """Replace a line's approved alternates (each {mpn, lcsc, reason}); empty list clears
     them, and drops the line entirely if it holds nothing else."""
@@ -163,15 +185,22 @@ def attach_cost(rows: list[dict]) -> dict:
     for r in rows:
         s = r.get("sourcing") or {}
         mpn = s.get("mpn") or r.get("mpn") or ""
+        pref = s.get("preferred_supplier") or ""
         qty = int(r.get("qty") or 0)
-        info = engine.peek(mpn) if mpn else None
         u1 = u100 = None
         dist = ""
-        if info:
-            f = info.to_bom_fields()
-            u1 = f.get("unit_cost_1")
-            u100 = f.get("unit_cost_100") or f.get("unit_cost_1k") or u1
-            dist = f.get("preferred_distributor", "")
+        if pref == "LCSC":                          # price from the cached LCSC/fab offer
+            off = _lcsc_offer(s.get("lcsc") or r.get("lcsc") or "")
+            if off:
+                u1, u100, dist = off.unit_price_at(1), (off.unit_price_at(100) or off.unit_price_at(1)), "LCSC"
+        if u1 is None and mpn:                       # else the preferred (or default) distributor
+            info = engine.peek(mpn)
+            if info:
+                order = (pref, "DigiKey", "Mouser") if pref and pref != "LCSC" else ("DigiKey", "Mouser")
+                f = info.to_bom_fields(prefer=order)
+                u1 = f.get("unit_cost_1")
+                u100 = f.get("unit_cost_100") or f.get("unit_cost_1k") or u1
+                dist = f.get("preferred_distributor", "")
         if u1 is not None:
             priced += 1
             total_1 += u1 * qty
@@ -181,6 +210,66 @@ def attach_cost(rows: list[dict]) -> dict:
                      "ext_100": round((u100 or u1) * qty, 4) if u1 is not None else None}
     return {"total_1": round(total_1, 2), "total_100": round(total_100, 2),
             "priced_lines": priced, "unpriced_lines": len(rows) - priced, "currency": "USD"}
+
+
+# ── BOM-wide preferred supplier: reorder where possible, else promote an alt ───
+_CANON = {"digikey": "DigiKey", "mouser": "Mouser", "lcsc": "LCSC"}
+
+
+def _lcsc_offer(lcsc: str):
+    """The cached LCSC offer for a C-number, or None (cache-only, no network)."""
+    from ..sourcing import lcsc as lcscmod
+    rec = lcscmod.peek(lcsc)
+    return lcscmod._offer_from_dict(rec["offer"]) if rec and rec.get("offer") else None
+
+
+def _suppliers_for(mpn: str, lcsc: str, *, allow_network: bool) -> set:
+    """The set of suppliers ({DigiKey, Mouser, LCSC}) that carry a part. DigiKey/Mouser come
+    from the enrich record (cache-only via engine.peek unless `allow_network`); LCSC from a
+    non-blank LCSC#."""
+    sup = set()
+    if (lcsc or "").strip():
+        sup.add("LCSC")
+    mpn = (mpn or "").strip()
+    if mpn:
+        try:
+            if allow_network:
+                from ..sourcing import enrich as _enrich   # DigiKey + Mouser (cached)
+                info = _enrich(mpn)
+            else:
+                from ..sourcing import engine
+                info = engine.peek(mpn)
+        except Exception:       # noqa: BLE001 — a lookup failure just means "unknown here"
+            info = None
+        if info:
+            sup.update(o.distributor for o in info.offers)
+    return sup
+
+
+def apply_supplier(root: Path, group: str, supplier: str) -> dict:
+    """Make `supplier` the preferred source for a line: if the current primary is carried by
+    it, record the preference (reorder — cost/cart follow); else promote the first alternate
+    that IS carried by it (swap); else leave the line unchanged. Returns {action:
+    'reorder'|'promote'|'none', supplier, mpn?, resolved_mpn?, reason?}."""
+    supplier = _CANON.get((supplier or "").lower(), supplier)
+    if supplier not in ("DigiKey", "Mouser", "LCSC"):
+        raise ValueError(f"unknown supplier: {supplier!r}")
+    line = read(root).get(group, {})
+    mpn, lcsc = line.get("mpn", ""), line.get("lcsc", "")
+    if not (mpn or lcsc):
+        return {"action": "none", "supplier": supplier, "reason": "unsourced"}
+    if supplier in _suppliers_for(mpn, lcsc, allow_network=True):
+        set_line(root, group, {"preferred_supplier": supplier})
+        return {"action": "reorder", "supplier": supplier}
+    for a in line.get("alternates", []):
+        if supplier in _suppliers_for(a.get("mpn", ""), a.get("lcsc", ""), allow_network=True):
+            res = promote(root, group, a.get("mpn", ""), a.get("lcsc", ""))
+            if res.get("promoted"):
+                set_line(root, group, {"preferred_supplier": supplier})
+                return {"action": "promote", "supplier": supplier, "mpn": a.get("mpn", ""),
+                        "resolved_mpn": res.get("resolved_mpn", "")}
+    return {"action": "none", "supplier": supplier,
+            "reason": f"neither the primary nor an alternate is carried by {supplier}"}
 
 
 # ── distributor cart / BOM-upload exports ─────────────────────────────────────
@@ -296,13 +385,9 @@ def _enrich_part(mpn: str, lcsc: str):
     return info, mpn
 
 
-def enrich_line(root: Path, group: str, mpn: str = "", lcsc: str = "") -> dict:
-    """Enrich a line and COMMIT its snapshot to the overlay. Accepts an MPN or an LCSC#
-    (resolved to an MPN). Returns {found, line, live, offers, resolved_mpn}."""
-    info, resolved = _enrich_part(mpn, lcsc)
-    if info is None:
-        return {"found": False, "mpn": resolved,
-                "reason": "no MPN given/resolved, or no distributor carries it"}
+def _persistent_fields(info, resolved: str, lcsc: str) -> tuple[dict, dict]:
+    """Project an enriched PartInfo onto the committed BOM fields. Returns (persistent, all)
+    where `persistent` drops the volatile stock/price (fetched live) and `all` keeps them."""
     fields = info.to_bom_fields(prefer=("DigiKey", "Mouser"))   # LCSC has its own field, not a slot
     persistent = {k: v for k, v in fields.items() if k not in VOLATILE}
     persistent["mpn"] = resolved
@@ -312,10 +397,46 @@ def enrich_line(root: Path, group: str, mpn: str = "", lcsc: str = "") -> dict:
     if lcsc_offer and lcsc_offer.url:
         persistent["lcsc_url"] = lcsc_offer.url
     persistent["enriched_at"] = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    return persistent, fields
+
+
+def enrich_line(root: Path, group: str, mpn: str = "", lcsc: str = "") -> dict:
+    """Enrich a line and COMMIT its snapshot to the overlay (merging onto any manual edits).
+    Accepts an MPN or an LCSC# (resolved to an MPN). Returns {found, line, live, offers,
+    resolved_mpn}."""
+    info, resolved = _enrich_part(mpn, lcsc)
+    if info is None:
+        return {"found": False, "mpn": resolved,
+                "reason": "no MPN given/resolved, or no distributor carries it"}
+    persistent, fields = _persistent_fields(info, resolved, lcsc)
     line = set_line(root, group, persistent)
     live = {k: fields.get(k) for k in VOLATILE if fields.get(k) is not None}
     return {"found": True, "line": line, "live": live, "resolved_mpn": resolved,
             "offers": [_offer_dict(o) for o in info.offers]}
+
+
+def promote(root: Path, group: str, mpn: str = "", lcsc: str = "") -> dict:
+    """Make `mpn` the line's PRIMARY part and demote the current primary into the alternates
+    (a swap, not an overwrite). Enriches the new primary fresh — replacing stale part fields
+    — and rebuilds the alternates: the promoted part is removed and the old primary prepended
+    (reason 'was primary'). Returns {promoted, found, line, live, offers, resolved_mpn}."""
+    old = read(root).get(group, {})
+    old_mpn, old_lcsc = old.get("mpn", ""), old.get("lcsc", "")
+    info, resolved = _enrich_part(mpn, lcsc)
+    if info is None:
+        return {"promoted": False, "found": False, "mpn": resolved or mpn,
+                "reason": "no MPN given/resolved, or no distributor carries it"}
+    persistent, fields = _persistent_fields(info, resolved, lcsc)
+    commit_primary(root, group, persistent)            # REPLACE sourcing, keep alternates + policy
+    # Rebuild the alternates: drop the promoted part, prepend the demoted old primary.
+    alts = [a for a in old.get("alternates", []) if a.get("mpn", "").lower() != resolved.lower()]
+    if old_mpn and old_mpn.lower() != resolved.lower() and \
+            not any(a.get("mpn", "").lower() == old_mpn.lower() for a in alts):
+        alts.insert(0, {"mpn": old_mpn, "lcsc": old_lcsc, "reason": "was primary"})
+    line = set_alternates(root, group, alts)
+    live = {k: fields.get(k) for k in VOLATILE if fields.get(k) is not None}
+    return {"promoted": True, "found": True, "resolved_mpn": resolved, "line": line,
+            "live": live, "offers": [_offer_dict(o) for o in info.offers]}
 
 
 def preview(mpn: str = "", lcsc: str = "") -> dict:

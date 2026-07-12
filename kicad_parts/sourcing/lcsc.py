@@ -69,6 +69,17 @@ def resolve(lcsc: str, *, force: bool = False) -> dict | None:
     return out
 
 
+def peek(lcsc: str) -> dict | None:
+    """Cached-only resolve — the last-known record for `lcsc` without any network call
+    (ignores TTL). For cost roll-ups that must not hit the network on a page load. None if
+    it was never resolved."""
+    lcsc = (lcsc or "").strip().upper()
+    if not _LCSC_RE.match(lcsc):
+        return None
+    hit = cache.get(f"lcsc:{lcsc}", ttl=-1)           # ttl<0 → ignore expiry
+    return hit or None
+
+
 def resolve_offer(lcsc: str, *, force: bool = False) -> Offer | None:
     """Just the LCSC distributor Offer (price/stock), or None."""
     r = resolve(lcsc, force=force)

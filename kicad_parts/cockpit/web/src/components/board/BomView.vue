@@ -43,6 +43,7 @@ const busy = ref(false)
 const enriching = reactive({})       // group -> bool: per-line enrich spinner
 const enrichFlash = reactive({})     // group -> { ok, msg }: transient per-line status
 const bulk = reactive({ running: false, done: 0, total: 0, notFound: 0, failed: 0, cancel: false, current: '' })
+const supplierRun = reactive({ running: false, done: 0, total: 0, reorder: 0, promote: 0, none: 0, cancel: false, supplier: '' })
 
 function flashEnrich(g, ok, msg) {
   enrichFlash[g] = { ok, msg }
@@ -69,6 +70,15 @@ const sum = computed(() => data.value?.summary || {})
 const cost = computed(() => sum.value.cost || {})
 const risk = computed(() => sum.value.risk || {})
 const nBoards = computed(() => Math.max(Math.floor(Number(boards.value) || 1), 1))
+// The BOM-wide preferred supplier = the one most lines currently prefer (drives the select).
+const currentSupplier = computed(() => {
+  const c = {}
+  for (const r of (data.value?.rows || [])) {
+    const p = r.sourcing?.preferred_supplier
+    if (p) c[p] = (c[p] || 0) + 1
+  }
+  return Object.entries(c).sort((a, b) => b[1] - a[1])[0]?.[0] || ''
+})
 // Board totals are per single board; the multiplier scales the estimate + cart quantities.
 const total1 = computed(() => (cost.value.total_1 || 0) * nBoards.value)
 const total100 = computed(() => (cost.value.total_100 || 0) * nBoards.value)
@@ -152,6 +162,27 @@ async function enrichAll() {
   bulk.current = ''
   bulk.running = false
 }
+
+// ── BOM-wide preferred supplier: per line reorder-or-swap, looped with progress ──
+async function applySupplier(supplier) {
+  if (!supplier || supplierRun.running) return
+  const targets = (data.value?.rows || []).filter((r) => r.sourcing?.mpn || r.lcsc)
+  Object.assign(supplierRun, { running: true, done: 0, total: targets.length, reorder: 0, promote: 0, none: 0, cancel: false, supplier })
+  err.value = ''
+  for (const r of targets) {
+    if (supplierRun.cancel) break
+    try {
+      const resp = await sendJSON(boardUrl(props.bid, 'bom/apply-supplier'), 'POST', { group: r.group, supplier })
+      data.value = { rows: resp.rows, summary: resp.summary }   // reflects each swap live
+      const act = resp.result?.action
+      if (act === 'reorder') supplierRun.reorder++
+      else if (act === 'promote') supplierRun.promote++
+      else supplierRun.none++
+    } catch (e) { supplierRun.none++ }
+    supplierRun.done++
+  }
+  supplierRun.running = false
+}
 // Product-page URL for a distributor offer. Live/committed offers carry an exact url;
 // otherwise fall back to a distributor search on the part number (covers committed LCSC,
 // which stores only the C-number).
@@ -184,8 +215,11 @@ function fallbackOffers(r) {
   if (s.lcsc || r.lcsc) add('LCSC', s.lcsc || r.lcsc, s.lcsc_url)
   return out
 }
-const userAlts = (r) => r.alternates.filter((a) => a.source === 'user')
-const libAlts = (r) => r.alternates.filter((a) => a.source === 'approved')
+// Don't list the current primary among the alternates (it can appear there after a promote,
+// or as a library seed that matches the chosen part).
+const primaryMpn = (r) => (r.sourcing?.mpn || r.mpn || '').toLowerCase()
+const userAlts = (r) => r.alternates.filter((a) => a.source === 'user' && a.mpn.toLowerCase() !== primaryMpn(r))
+const libAlts = (r) => r.alternates.filter((a) => a.source === 'approved' && a.mpn.toLowerCase() !== primaryMpn(r))
 function orientUrl(ref) { return boardUrl(props.bid, `part/orient.svg?ref=${encodeURIComponent(ref)}`) }
 // Product photo for the chosen MPN (cached locally on first view; LCSC# as fallback).
 function partImg(r) {
@@ -267,14 +301,20 @@ async function compareAll(r) {
   }
   compare[r.group].running = false
 }
-async function useAlternate(r, mpn) {        // promote an alternate to the chosen (committed) part
+// Make an alternate the primary part; the backend demotes the current primary into the
+// alternates (a swap). `lcsc` carries the alt's fab PN so the new primary keeps its LCSC#.
+async function promote(r, mpn, lcsc = '') {
+  if (!mpn || busy.value) return
   busy.value = true; err.value = ''
   try {
-    const resp = await sendJSON(boardUrl(props.bid, 'bom/enrich'), 'POST', { group: r.group, mpn })
+    const resp = await sendJSON(boardUrl(props.bid, 'bom/promote'), 'POST', { group: r.group, mpn, lcsc })
     data.value = { rows: resp.rows, summary: resp.summary }
-    if (resp.result?.found) { liveData[r.group] = { live: resp.result.live, offers: resp.result.offers }; enrichDraft[r.group] = mpn }
+    if (resp.result?.found) { liveData[r.group] = { live: resp.result.live, offers: resp.result.offers }; enrichDraft[r.group] = resp.result.resolved_mpn || mpn }
+    else err.value = resp.result?.reason || `could not source ${mpn}`
   } catch (e) { err.value = String(e) } finally { busy.value = false }
 }
+// Compare-table "use" only has the MPN; look up the alt's LCSC# so it isn't dropped.
+const promoteRow = (r, mpn) => promote(r, mpn, (r.alternates.find((a) => a.mpn === mpn) || {}).lcsc || '')
 </script>
 
 <template>
@@ -322,6 +362,19 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                 :title="`resolve MPN + pull DigiKey/Mouser/LCSC for ${unsourcedWithLcsc.length} unsourced lines`">
           Enrich all from LCSC ⟳ <span class="text-muted">({{ unsourcedWithLcsc.length }})</span>
         </button>
+        <!-- prefer a supplier BOM-wide: reorder where the part is carried, else promote an alt -->
+        <label class="inline-flex items-center gap-1 text-muted whitespace-nowrap"
+               title="prefer a supplier across the BOM — reorder each line to it where the part is carried, else promote an alternate that is">
+          Prefer
+          <select :value="currentSupplier" :disabled="supplierRun.running"
+                  @change="applySupplier($event.target.value); toolMenu = false"
+                  class="bg-[#2d2f34] border border-line rounded px-1.5 py-1 text-xs">
+            <option value="">—</option>
+            <option value="DigiKey">DigiKey</option>
+            <option value="Mouser">Mouser</option>
+            <option value="LCSC">LCSC</option>
+          </select>
+        </label>
         <!-- board quantity multiplier: scales the cost estimate + cart quantities -->
         <label class="inline-flex items-center gap-1 text-muted whitespace-nowrap" title="scale cost + cart quantities by board count">
           ×<input v-model.number="boards" type="number" min="1" max="10000"
@@ -355,6 +408,21 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
       <span v-if="bulk.notFound" class="text-warn">{{ bulk.notFound }} no MPN</span>
       <span v-if="bulk.failed" class="text-err">{{ bulk.failed }} failed</span>
       <button v-if="bulk.running" class="chip border-err text-err" @click="bulk.cancel = true">Cancel</button>
+    </div>
+
+    <!-- preferred-supplier progress -->
+    <div v-if="supplierRun.running || supplierRun.done" class="flex items-center gap-2.5 flex-wrap px-3.5 py-1.5 bg-panel border-b border-line text-xs">
+      <span v-if="supplierRun.running" class="inline-block w-3.5 h-3.5 border-2 border-info border-t-transparent rounded-full animate-spin"></span>
+      <span v-else class="text-ok">✓</span>
+      <span class="text-muted">{{ supplierRun.running ? `Preferring ${supplierRun.supplier}…` : `Preferred ${supplierRun.supplier}` }}</span>
+      <div class="flex-1 min-w-[80px] max-w-[280px] h-1.5 bg-[#2d2f34] rounded-full overflow-hidden">
+        <div class="h-full bg-info transition-all duration-300" :style="{ width: (100 * supplierRun.done / Math.max(supplierRun.total, 1)) + '%' }"></div>
+      </div>
+      <span class="font-mono"><b class="text-fg">{{ supplierRun.done }}</b>/{{ supplierRun.total }}</span>
+      <span v-if="supplierRun.reorder" class="text-ok">{{ supplierRun.reorder }} reordered</span>
+      <span v-if="supplierRun.promote" class="text-info">{{ supplierRun.promote }} swapped</span>
+      <span v-if="supplierRun.none" class="text-muted">{{ supplierRun.none }} n/a</span>
+      <button v-if="supplierRun.running" class="chip border-err text-err" @click="supplierRun.cancel = true">Cancel</button>
     </div>
 
     <div v-if="err" class="px-3.5 py-1.5 text-err text-xs bg-[#2a1a1a] border-b border-line">{{ err }}</div>
@@ -451,9 +519,13 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                     <span>{{ enrichFlash[r.group].msg }}</span>
                   </div>
                   <template v-if="r.sourcing?.mpn">
+                   <div class="flex gap-3 items-start">
+                    <!-- part photo: a left-column anchor (hides itself when the part has none) -->
+                    <img :src="partImg(r)" loading="lazy" @error="hideImg" alt="" title="click to enlarge"
+                         @click="lightbox = partImg(r)"
+                         class="w-20 h-20 shrink-0 object-contain bg-white rounded border border-line cursor-zoom-in" />
+                    <div class="min-w-0 flex-1">
                     <div class="flex gap-x-4 gap-y-1 flex-wrap text-[11px] items-center">
-                      <img :src="partImg(r)" loading="lazy" @error="hideImg" alt=""
-                           class="w-10 h-10 shrink-0 object-contain bg-white rounded border border-line" />
                       <span class="font-mono font-bold text-fg">{{ r.sourcing.mpn }}</span>
                       <span class="text-muted">{{ r.sourcing.manufacturer }}</span>
                       <span v-if="r.sourcing.package_size">📦 {{ r.sourcing.package_size }}</span>
@@ -481,6 +553,7 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                                class="chip border-info text-info hover:bg-[#1e2a38] inline-flex items-center gap-1"
                                :title="`open ${o.distributor} product page`">{{ o.distributor }}<span class="text-[9px] opacity-80">↗</span></a>
                             <span v-else class="chip border-info text-info">{{ o.distributor }}</span>
+                            <span v-if="o.distributor === r.sourcing?.preferred_supplier" class="badge border-ok text-ok ml-1" title="preferred supplier — cost & cart use this">★</span>
                           </td>
                           <td class="py-0.5 pr-3 font-mono">{{ o.dpn || '—' }}</td>
                           <td class="py-0.5 pr-3 text-muted whitespace-nowrap">stock {{ stockFmt(o.stock) }}</td>
@@ -500,6 +573,8 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                       <span v-else class="text-warn">no LCSC — needed for JLC assembly</span>
                       <span v-if="!liveData[r.group]" class="ml-1">· click Enrich for live stock/price</span>
                     </div>
+                    </div><!-- /info column -->
+                   </div><!-- /image + info row -->
                   </template>
                   <div v-else class="text-muted text-[11px]">
                     Not sourced yet —
@@ -611,7 +686,9 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                       <div v-for="a in libAlts(r)" :key="a.mpn" class="flex gap-2 items-center text-[11px] py-0.5">
                         <span class="badge border-line text-muted">lib</span>
                         <span class="font-mono text-fg">{{ a.mpn }}</span>
-                        <span class="text-muted truncate">{{ a.reason }}</span>
+                        <span class="text-muted truncate flex-1">{{ a.reason }}</span>
+                        <button class="chip border-info text-info !py-0 !px-1.5" :disabled="busy"
+                                title="make this the primary part (current primary → alternate)" @click="promote(r, a.mpn, a.lcsc)">↑ primary</button>
                       </div>
                     </div>
                     <div v-for="a in userAlts(r)" :key="a.mpn" class="flex gap-2 items-center text-[11px] py-0.5">
@@ -619,6 +696,8 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                       <span class="font-mono text-fg">{{ a.mpn }}</span>
                       <span v-if="a.lcsc" class="text-info">{{ a.lcsc }}</span>
                       <span class="text-muted truncate flex-1">{{ a.reason }}</span>
+                      <button class="chip border-info text-info !py-0 !px-1.5" :disabled="busy"
+                              title="make this the primary part (current primary → alternate)" @click="promote(r, a.mpn, a.lcsc)">↑ primary</button>
                       <button class="text-muted hover:text-err px-1" title="remove" @click="removeAlt(r, a.mpn)">✕</button>
                     </div>
                     <div v-if="!libAlts(r).length && !userAlts(r).length" class="text-muted text-[11px] mb-2">
@@ -683,7 +762,7 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                           </td>
                           <td class="py-1">
                             <button v-if="row.kind === 'alt' && !row.notFound" class="chip border-ok text-ok"
-                                    :disabled="busy" @click="useAlternate(r, row.mpn)" title="make this the chosen part">use</button>
+                                    :disabled="busy" @click="promoteRow(r, row.mpn)" title="make this the primary part (current primary → alternate)">use</button>
                           </td>
                         </tr>
                       </tbody>
