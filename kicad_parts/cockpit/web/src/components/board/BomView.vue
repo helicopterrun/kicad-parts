@@ -203,7 +203,24 @@ function onAddAlt(r, c) {          // PartSearch emitted a candidate → append 
   saveAlts(r, [...userAlts(r).map(({ mpn, lcsc, reason }) => ({ mpn, lcsc, reason })),
               { mpn: c.mpn, lcsc: '', reason: `${c.manufacturer} · ${c.package}`.trim() }])
 }
-const findQuery = (r) => [r.value, r.sourcing?.package_size].filter(Boolean).join(' ').trim()
+// Build the alternate-search prefill from the CAD footprint (consistent) rather than the
+// enriched package_size (which for LCSC-resolved parts is often the raw footprint name).
+// A type word from the designator keeps the search in one category so facets/auto-refine work.
+const _EIA = /_(\d{4})_\d+Metric\b/                                   // C_0402_1005Metric → 0402
+const _NAMED = /\b(SOT-?\d+(?:-\d+)?|SOIC-?\d+|S?SOP-?\d+|TSSOP-?\d+|MSOP-?\d+|QFN-?\d+|DFN-?\d+|[TL]QFP-?\d+|SMA|SMB|SMC|DO-?\d+[A-Z]*|TO-?\d+(?:-\d+)?)\b/i
+function pkgHint(r) {
+  const fp = r.footprint || ''
+  const eia = fp.match(_EIA); if (eia) return eia[1]
+  const named = fp.match(_NAMED); if (named) return named[1]
+  const ps = (r.sourcing?.package_size || '').trim()
+  return /_|[LWH]\d/.test(ps) ? '' : ps                              // reject a footprint-ish package_size
+}
+const _TYPE = { R: 'resistor', C: 'capacitor', L: 'inductor', D: 'diode', FB: 'ferrite bead' }
+function typeHint(r) {
+  const p = (r.designators?.[0]?.ref || '').match(/^[A-Z]+/)
+  return _TYPE[p ? p[0] : ''] || ''
+}
+const findQuery = (r) => [r.value, pkgHint(r), typeHint(r)].filter(Boolean).join(' ').trim()
 
 // ── per-alternate live comparison: preview-enrich the primary + each alternate, no persist ──
 const compare = reactive({})       // group -> { running, done, total, rows:[{mpn,kind,lifecycle,offers,ds,notFound}] }
