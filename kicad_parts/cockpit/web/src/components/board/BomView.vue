@@ -111,6 +111,18 @@ async function enrichAll() {
   bulk.current = ''
   bulk.running = false
 }
+// Product-page URL for a distributor offer. Live/committed offers carry an exact url;
+// otherwise fall back to a distributor search on the part number (covers committed LCSC,
+// which stores only the C-number).
+function distUrl(o) {
+  if (o.url) return o.url
+  const q = encodeURIComponent(o.dpn || '')
+  if (!q) return ''
+  if (o.distributor === 'LCSC') return `https://www.lcsc.com/search?q=${q}`
+  if (o.distributor === 'DigiKey') return `https://www.digikey.com/en/products/result?keywords=${q}`
+  if (o.distributor === 'Mouser') return `https://www.mouser.com/c/?q=${q}`
+  return ''
+}
 const money = (v) => (v == null ? '—' : '$' + Number(v).toFixed(v < 1 ? 4 : 2))
 const stockFmt = (v) => (v == null ? '?' : Number(v).toLocaleString())
 const LIFE = { Active: 'text-ok', NRND: 'text-warn', EOL: 'text-err', Obsolete: 'text-err' }
@@ -124,7 +136,7 @@ function fallbackOffers(r) {
   if (s.distributor_2)
     out.push({ distributor: s.distributor_2, dpn: s.dpn_2, url: s.distributor_2_url })
   if (s.lcsc || r.lcsc)
-    out.push({ distributor: 'LCSC', dpn: s.lcsc || r.lcsc })
+    out.push({ distributor: 'LCSC', dpn: s.lcsc || r.lcsc, url: s.lcsc_url })
   return out
 }
 const userAlts = (r) => r.alternates.filter((a) => a.source === 'user')
@@ -338,12 +350,16 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                       <table class="mt-2 text-[11px]">
                         <tr v-for="o in (liveData[r.group]?.offers || fallbackOffers(r))" :key="o.distributor"
                             class="border-t border-line">
-                          <td class="py-0.5 pr-3"><span class="chip border-info text-info">{{ o.distributor }}</span></td>
+                          <td class="py-0.5 pr-3">
+                            <a v-if="distUrl(o)" :href="distUrl(o)" target="_blank" rel="noopener"
+                               class="chip border-info text-info hover:bg-[#1e2a38] inline-flex items-center gap-1"
+                               :title="`open ${o.distributor} product page`">{{ o.distributor }}<span class="text-[9px] opacity-80">↗</span></a>
+                            <span v-else class="chip border-info text-info">{{ o.distributor }}</span>
+                          </td>
                           <td class="py-0.5 pr-3 font-mono">{{ o.dpn || '—' }}</td>
                           <td class="py-0.5 pr-3 text-muted whitespace-nowrap">stock {{ stockFmt(o.stock) }}</td>
                           <td class="py-0.5 pr-3 whitespace-nowrap">@1 {{ money(o.price_1) }}</td>
                           <td class="py-0.5 pr-3 whitespace-nowrap">@100 {{ money(o.price_100) }}</td>
-                          <td class="py-0.5"><a v-if="o.url" :href="o.url" target="_blank" class="text-info">↗</a></td>
                         </tr>
                       </table>
                     </div>
@@ -461,10 +477,13 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                             {{ row.notFound ? 'not found' : (row.lifecycle || '—') }}
                           </td>
                           <td v-for="d in CMP_DISTS" :key="d" class="py-1 pr-3 whitespace-nowrap">
-                            <template v-if="offerFor(row, d)">
+                            <component v-if="offerFor(row, d)" :is="distUrl(offerFor(row, d)) ? 'a' : 'span'"
+                                       :href="distUrl(offerFor(row, d)) || null" :target="distUrl(offerFor(row, d)) ? '_blank' : null"
+                                       rel="noopener" :class="distUrl(offerFor(row, d)) ? 'hover:underline' : ''"
+                                       :title="distUrl(offerFor(row, d)) ? `open ${d} product page` : null">
                               <span :class="offerFor(row, d).stock ? 'text-fg' : 'text-err'">{{ stockFmt(offerFor(row, d).stock) }}</span>
                               <span class="text-muted"> · {{ money(offerFor(row, d).price_1) }}</span>
-                            </template>
+                            </component>
                             <span v-else class="text-muted">—</span>
                           </td>
                           <td class="py-1">
