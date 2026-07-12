@@ -169,15 +169,19 @@ const stockFmt = (v) => (v == null ? '?' : Number(v).toLocaleString())
 const LIFE = { Active: 'text-ok', NRND: 'text-warn', EOL: 'text-err', Obsolete: 'text-err' }
 
 // Committed distributor offers (no live stock/price) — shown on reload until re-enriched.
+// Deduped by distributor: a fab-only part has preferred_distributor === 'LCSC', so the
+// explicit LCSC row would otherwise double it.
 function fallbackOffers(r) {
   const s = r.sourcing || {}
   const out = []
-  if (s.preferred_distributor)
-    out.push({ distributor: s.preferred_distributor, dpn: s.preferred_dpn, url: s.distributor_url })
-  if (s.distributor_2)
-    out.push({ distributor: s.distributor_2, dpn: s.dpn_2, url: s.distributor_2_url })
-  if (s.lcsc || r.lcsc)
-    out.push({ distributor: 'LCSC', dpn: s.lcsc || r.lcsc, url: s.lcsc_url })
+  const seen = new Set()
+  const add = (distributor, dpn, url) => {
+    if (!distributor || seen.has(distributor)) return
+    seen.add(distributor); out.push({ distributor, dpn, url })
+  }
+  add(s.preferred_distributor, s.preferred_dpn, s.distributor_url)
+  add(s.distributor_2, s.dpn_2, s.distributor_2_url)
+  if (s.lcsc || r.lcsc) add('LCSC', s.lcsc || r.lcsc, s.lcsc_url)
   return out
 }
 const userAlts = (r) => r.alternates.filter((a) => a.source === 'user')
@@ -377,12 +381,12 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                 {{ r.value || '—' }}
                 <span v-if="r.orientation_sensitive" title="orientation-sensitive — verify pin 1">🧭</span>
                 <span v-if="r.datasheet" title="datasheet + pinout available">📄</span>
-                <span v-if="r.risk?.lifecycle" class="chip ml-1"
+                <span v-if="r.risk?.lifecycle" class="badge ml-1"
                       :class="r.risk.level === 'high' ? 'border-err text-err' : 'border-warn text-warn'"
                       :title="'lifecycle status: ' + r.risk.lifecycle">{{ r.risk.lifecycle }}</span>
-                <span v-if="r.risk?.single_source" class="chip border-warn text-warn ml-1"
+                <span v-if="r.risk?.single_source" class="badge border-warn text-warn ml-1"
                       title="single-source — only one distributor/LCSC supplies this; add an alternate">1-src</span>
-                <span v-for="m in r.missing" :key="m" class="chip border-err text-err ml-1">not in {{ m }}</span>
+                <span v-for="m in r.missing" :key="m" class="badge border-err text-err ml-1">not in {{ m }}</span>
               </td>
               <td data-label="Footprint" class="px-2 py-1.5 text-muted font-mono">{{ r.footprint || '—' }}</td>
               <td data-label="LCSC / MPN" class="px-2 py-1.5 text-muted">
@@ -562,7 +566,7 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                         <div class="min-w-0">
                           <div class="font-mono font-bold text-fg">
                             {{ d.ref }}
-                            <span v-if="d.orientation_sensitive" class="chip border-warn text-warn ml-1">verify pin 1</span>
+                            <span v-if="d.orientation_sensitive" class="badge border-warn text-warn ml-1">verify pin 1</span>
                           </div>
                           <div v-if="d.placed" class="text-muted text-[11px]">{{ d.side }} · {{ d.rot }}°</div>
                           <table class="mt-1 text-[11px]">
@@ -594,13 +598,13 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                     <div v-if="libAlts(r).length" class="mb-2">
                       <div class="text-[10px] text-muted mb-1">From approved_parts.csv (library)</div>
                       <div v-for="a in libAlts(r)" :key="a.mpn" class="flex gap-2 items-center text-[11px] py-0.5">
-                        <span class="chip border-line text-muted">lib</span>
+                        <span class="badge border-line text-muted">lib</span>
                         <span class="font-mono text-fg">{{ a.mpn }}</span>
                         <span class="text-muted truncate">{{ a.reason }}</span>
                       </div>
                     </div>
                     <div v-for="a in userAlts(r)" :key="a.mpn" class="flex gap-2 items-center text-[11px] py-0.5">
-                      <span class="chip border-ok text-ok">alt</span>
+                      <span class="badge border-ok text-ok">alt</span>
                       <span class="font-mono text-fg">{{ a.mpn }}</span>
                       <span v-if="a.lcsc" class="text-info">{{ a.lcsc }}</span>
                       <span class="text-muted truncate flex-1">{{ a.reason }}</span>
@@ -650,7 +654,7 @@ async function useAlternate(r, mpn) {        // promote an alternate to the chos
                         <tr v-for="row in compare[r.group].rows" :key="row.mpn + row.kind" class="border-t border-line">
                           <td class="py-1 pr-3">
                             <span class="font-mono text-fg">{{ row.mpn }}</span>
-                            <span v-if="row.kind === 'primary'" class="chip border-info text-info ml-1">primary</span>
+                            <span v-if="row.kind === 'primary'" class="badge border-info text-info ml-1">primary</span>
                             <a v-if="row.ds" :href="row.ds" target="_blank" class="text-info ml-1">↗</a>
                           </td>
                           <td class="py-1 pr-3" :class="LIFE[row.lifecycle] || 'text-muted'">
