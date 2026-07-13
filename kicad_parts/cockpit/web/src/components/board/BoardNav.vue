@@ -18,7 +18,7 @@ const GROUPS = [
   { label: 'Overview', keys: ['overview'] },
   { label: 'Design', keys: ['schematic', 'pcb2d', 'pcb3d'] },
   { label: 'Verify', keys: ['audit'] },
-  { label: 'Sourcing', keys: ['parts', 'bom'] },
+  { label: 'Sourcing', keys: ['parts', 'bom', 'jlcbasic'] },
   { label: 'Reference', keys: ['datasheets', 'notes'], docs: true },
 ]
 

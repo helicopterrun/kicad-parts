@@ -32,7 +32,7 @@ def resolve(lcsc: str, *, force: bool = False) -> dict | None:
     lcsc = (lcsc or "").strip().upper()
     if not _LCSC_RE.match(lcsc):
         return None
-    key = f"lcsc:{lcsc}"
+    key = f"lcsc2:{lcsc}"      # v2: also carries parametric Value + JLCPCB Part Class
     if not force:
         hit = cache.get(key, ttl=30 * 24 * 3600)      # very stable — cache a month
         if hit is not None:
@@ -63,6 +63,8 @@ def resolve(lcsc: str, *, force: bool = False) -> dict | None:
         "manufacturer": clean_manufacturer(str(para.get("Manufacturer") or "")),
         "package": str(para.get("package") or ""),
         "lcsc": lcsc,
+        "value": str(para.get("Value") or "").strip(),                 # e.g. "10µF", "4.7kΩ", "1nF"
+        "jlc_class": str(para.get("JLCPCB Part Class") or "").strip(),  # "Basic Part" | "Extended Part"
         "offer": _offer_to_dict(offer),
     }
     cache.put(key, out)
@@ -76,7 +78,7 @@ def peek(lcsc: str) -> dict | None:
     lcsc = (lcsc or "").strip().upper()
     if not _LCSC_RE.match(lcsc):
         return None
-    hit = cache.get(f"lcsc:{lcsc}", ttl=-1)           # ttl<0 → ignore expiry
+    hit = cache.get(f"lcsc2:{lcsc}", ttl=-1)          # ttl<0 → ignore expiry; must match resolve()'s key
     return hit or None
 
 

@@ -183,6 +183,44 @@ async function applySupplier(supplier) {
   }
   supplierRun.running = false
 }
+// ── work-through queue: step each unsourced line, JLC-Basic suggestion + search, assign ──
+const unsourced = computed(() => (data.value?.rows || []).filter((r) => !r.sourcing?.mpn))
+const queue = reactive({ open: false, groups: [], i: 0, basic: null, basicBusy: false, busy: false })
+const queueRow = computed(() => (data.value?.rows || []).find((r) => r.group === queue.groups[queue.i]))
+
+function startQueue() {
+  const g = unsourced.value.map((r) => r.group)
+  if (!g.length) return
+  Object.assign(queue, { open: true, groups: g, i: 0, basic: null })
+  loadBasic()
+}
+async function loadBasic() {
+  queue.basic = null
+  const r = queueRow.value
+  const kind = r ? valueKind(r) : ''
+  if (!kind) return                       // non-passive → no Basic match, use the search
+  queue.basicBusy = true
+  try {
+    const resp = await sendJSON(boardUrl(props.bid, 'bom/basic-suggest'), 'POST',
+      { value: r.value, kind, package: pkgHint(r) })
+    if (queueRow.value?.group === r.group) queue.basic = resp.match   // ignore stale responses
+  } catch (e) { /* no suggestion */ } finally { queue.basicBusy = false }
+}
+function queueNext() {
+  if (queue.i + 1 >= queue.groups.length) { queue.open = false; return }
+  queue.i++; loadBasic()
+}
+async function assignPrimary(mpn, lcsc) {
+  const r = queueRow.value
+  if (!r || !mpn || queue.busy) return
+  queue.busy = true; err.value = ''
+  try {
+    const resp = await sendJSON(boardUrl(props.bid, 'bom/enrich'), 'POST', { group: r.group, mpn, lcsc: lcsc || '' })
+    data.value = { rows: resp.rows, summary: resp.summary }
+    queueNext()
+  } catch (e) { err.value = String(e) } finally { queue.busy = false }
+}
+
 // Product-page URL for a distributor offer. Live/committed offers carry an exact url;
 // otherwise fall back to a distributor search on the part number (covers committed LCSC,
 // which stores only the C-number).
@@ -230,6 +268,10 @@ const hideImg = (e) => { e.target.style.display = 'none' }
 // A short "what is this" label after the value: the enriched distributor description when
 // we have it (richer — e.g. "USB ESD protection"), else the designator-derived part type.
 const typeLabel = (r) => (r.sourcing?.description || r.type || '')
+// R/C/L kind (from the derived type) → lets the alternate search parse the value string for a
+// line that has no part number, instead of a fuzzy keyword search.
+const _KIND = { Resistor: 'resistor', Capacitor: 'capacitor', Inductor: 'inductor' }
+const valueKind = (r) => _KIND[r.type] || ''
 
 // ── alternates editing (persists to .cockpit/bom_alternates.json) ──
 async function saveAlts(r, list) {
@@ -358,6 +400,10 @@ const promoteRow = (r, mpn) => promote(r, mpn, (r.alternates.find((a) => a.mpn =
       <div data-bommenu :class="toolMenu ? 'flex' : 'hidden'"
            class="sm:!flex flex-col items-stretch gap-2 absolute right-2 top-full z-30 p-2 bg-panel border border-line rounded-md shadow-lg min-w-[190px]
                   sm:static sm:flex-row sm:items-center sm:gap-3 sm:p-0 sm:border-0 sm:shadow-none sm:min-w-0 sm:bg-transparent">
+        <button v-if="unsourced.length" class="btn btn-primary" @click="startQueue(); toolMenu = false"
+                :title="`work through ${unsourced.length} unsourced line(s): JLC Basic suggestion + parametric search`">
+          Source unsourced <span class="opacity-80">({{ unsourced.length }})</span>
+        </button>
         <button v-if="!bulk.running && unsourcedWithLcsc.length" class="btn" @click="enrichAll(); toolMenu = false"
                 :title="`resolve MPN + pull DigiKey/Mouser/LCSC for ${unsourcedWithLcsc.length} unsourced lines`">
           Enrich all from LCSC ⟳ <span class="text-muted">({{ unsourcedWithLcsc.length }})</span>
@@ -461,6 +507,7 @@ const promoteRow = (r, mpn) => promote(r, mpn, (r.alternates.find((a) => a.mpn =
                       title="single-source — only one distributor/LCSC supplies this; add an alternate">1-src</span>
                 <span v-if="r.alternates.length" class="badge border-line text-muted ml-1 alt-badge"
                       :title="r.alternates.length + ' approved alternate(s)'">⇄{{ r.alternates.length }}</span>
+                <span v-if="r.basic" class="badge border-ok text-ok ml-1" title="JLCPCB Basic part — no assembly setup fee">JLC Basic</span>
                 <span v-for="m in r.missing" :key="m" class="badge border-err text-err ml-1">not in {{ m }}</span>
               </td>
               <td data-label="Footprint" class="px-2 py-1.5 text-muted font-mono">{{ r.footprint || '—' }}</td>
@@ -719,6 +766,7 @@ const promoteRow = (r, mpn) => promote(r, mpn, (r.alternates.find((a) => a.mpn =
                     </button>
                     <div v-show="findOpen[r.group]" class="mt-2">
                       <PartSearch :bid="bid" :match-mpn="r.sourcing?.mpn || ''" :initial-query="findQuery(r)"
+                                  :value="r.value" :kind="valueKind(r)"
                                   addable :added-mpns="userAlts(r).map((a) => a.mpn)"
                                   @add="onAddAlt(r, $event)" />
                     </div>
@@ -780,6 +828,58 @@ const promoteRow = (r, mpn) => promote(r, mpn, (r.alternates.find((a) => a.mpn =
     <!-- datasheet-figure lightbox -->
     <div v-if="lightbox" class="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-5" @click="lightbox = null">
       <img :src="lightbox" class="max-w-[96vw] max-h-[92vh] rounded-md bg-white" />
+    </div>
+
+    <!-- work-through unsourced queue -->
+    <div v-if="queue.open" class="fixed inset-0 z-50 bg-black/60 flex items-start justify-center p-2 sm:p-6 overflow-auto">
+      <div class="bg-bg border border-line rounded-xl w-full max-w-3xl my-2 sm:my-4">
+        <div class="flex items-center gap-2 px-4 py-2.5 border-b border-line bg-head rounded-t-xl sticky top-0">
+          <span class="font-bold text-fg">Source unsourced</span>
+          <span class="text-muted text-xs font-mono">{{ queue.i + 1 }} / {{ queue.groups.length }}</span>
+          <span class="flex-1"></span>
+          <span class="text-muted text-xs">{{ unsourced.length }} left</span>
+          <button class="btn !py-1" @click="queue.open = false">Done ✕</button>
+        </div>
+        <template v-if="queueRow">
+          <!-- the line being sourced -->
+          <div class="px-4 py-3 border-b border-line flex items-baseline gap-x-3 gap-y-1 flex-wrap">
+            <span class="text-lg font-bold text-fg">{{ queueRow.value || '—' }}</span>
+            <span v-if="queueRow.type" class="text-muted text-xs">{{ queueRow.type }}</span>
+            <span class="font-mono text-muted text-xs">{{ queueRow.footprint }}</span>
+            <span class="text-muted text-xs">×{{ queueRow.qty }} · {{ queueRow.designators.map((d) => d.ref).join(', ') }}</span>
+          </div>
+          <!-- JLC Basic recommendation -->
+          <div class="px-4 py-3 border-b border-line">
+            <div class="text-muted uppercase tracking-wider text-[10px] mb-1.5">Recommended · JLCPCB Basic</div>
+            <div v-if="queue.basicBusy" class="text-muted text-xs inline-flex items-center gap-1.5">
+              <span class="inline-block w-3 h-3 border-2 border-info border-t-transparent rounded-full animate-spin"></span>checking the Basic list…
+            </div>
+            <div v-else-if="queue.basic" class="flex items-center gap-x-3 gap-y-1 flex-wrap border border-ok rounded-md p-2.5 bg-panel">
+              <span class="badge border-ok text-ok">JLC Basic</span>
+              <span class="font-mono font-bold text-fg">{{ queue.basic.mpn }}</span>
+              <span class="text-info text-xs">{{ queue.basic.lcsc }}</span>
+              <span class="text-muted text-xs">{{ queue.basic.value }} · {{ queue.basic.package }} · ${{ queue.basic.price }}</span>
+              <span class="flex-1"></span>
+              <button class="btn btn-primary" :disabled="queue.busy" @click="assignPrimary(queue.basic.mpn, queue.basic.lcsc)">✓ Use this</button>
+            </div>
+            <div v-else class="text-muted text-xs">No JLC Basic match for this value/package — pick one from the search below.</div>
+            <div v-if="queue.basic && valueKind(queueRow) === 'capacitor'" class="text-[10px] text-warn mt-1">
+              matched by capacitance + package — glance at the rated voltage before assembly
+            </div>
+          </div>
+          <!-- other candidates: parametric DigiKey/Mouser search -->
+          <div class="px-4 py-3">
+            <div class="text-muted uppercase tracking-wider text-[10px] mb-1.5">Or search DigiKey / Mouser</div>
+            <PartSearch :key="queueRow.group" :bid="bid" :value="queueRow.value" :kind="valueKind(queueRow)"
+                        :initial-query="findQuery(queueRow)" addable add-label="Use" :added-mpns="[]"
+                        @add="assignPrimary($event.mpn, '')" />
+          </div>
+          <div class="flex items-center gap-2 px-4 py-2.5 border-t border-line">
+            <button class="btn" :disabled="queue.busy" @click="queueNext">Skip →</button>
+          </div>
+        </template>
+        <div v-else class="p-8 text-center text-muted">Nothing left to source. <button class="btn ml-2" @click="queue.open = false">Close</button></div>
+      </div>
     </div>
   </div>
 </template>

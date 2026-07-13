@@ -8,7 +8,7 @@ then enriched/compared through the normal multi-distributor path.
 """
 from __future__ import annotations
 
-from . import cache, config, digikey, mouser
+from . import cache, config, digikey, jlcbasic, mouser, valuespec
 from .engine import SourcingError, enrich
 from .model import PartInfo
 
@@ -60,16 +60,18 @@ def _candidate(info: PartInfo) -> dict:
         "stock": o.stock if o else None,
         "price_1": o.unit_price_at(1) if o else None,
         "url": (o.url if o else "") or info.product_url,
+        "basic": jlcbasic.is_basic(info.mpn),      # JLCPCB Basic part → cheap JLC assembly
     }
 
 
 def search(keywords: str, limit: int = 15, *, category_id=None, param_filters=None,
-           match_mpn=None) -> dict:
+           match_mpn=None, value=None, kind=None) -> dict:
     """{candidates, facets, applied} for `keywords`. `param_filters` (list of (parameter_id,
     value_id) within `category_id`, from a prior result's facets) narrows to an exact spec.
-    When `match_mpn` is given and no explicit filters are set, the defining specs of that
-    part are auto-applied (returned in `applied`). Candidates are active + in-stock first.
-    Cached ~1h. Raises SourcingError without DigiKey credentials."""
+    Auto-refine (when no explicit filters): from `match_mpn`'s enriched specs if given, else
+    from a parsed R/C/L `value` + `kind` (for a schematic line with no part number). Applied
+    filters are returned in `applied`; candidates are active + in-stock first, JLC-Basic
+    parts flagged. Cached ~1h. Raises SourcingError without DigiKey credentials."""
     keywords = (keywords or "").strip()
     if not keywords:
         return {"candidates": [], "facets": [], "applied": []}
@@ -78,8 +80,8 @@ def search(keywords: str, limit: int = 15, *, category_id=None, param_filters=No
             "part search needs DigiKey credentials — set digikey_* in "
             f"{config.secrets_path()} (see secrets.yaml.example)")
 
-    auto_key = match_mpn if not param_filters else ""
-    key = f"search:dk:{keywords.lower()}:{limit}:{category_id}:{sorted(param_filters or [])}:{auto_key}"
+    auto_key = "" if param_filters else f"{match_mpn or ''}|{value or ''}|{kind or ''}"
+    key = f"search:dk2:{keywords.lower()}:{limit}:{category_id}:{sorted(param_filters or [])}:{auto_key}"
     hit = cache.get(key, ttl=3600)          # searches are stable enough to cache for an hour
     if hit is not None:
         return hit
@@ -99,6 +101,16 @@ def search(keywords: str, limit: int = 15, *, category_id=None, param_filters=No
                 param_filters=[(a["parameter_id"], a["value_id"]) for a in auto])
             if infos2:                       # only apply if it didn't nuke the result set
                 infos, facets, applied = infos2, facets2, auto
+    if value and kind and not param_filters and not applied:   # value-only line: refine from the value
+        vf = valuespec.value_filters(value, kind, facets)
+        for i in range(len(vf), 0, -1):     # apply progressively; drop the least-important if it empties
+            sub = vf[:i]
+            infos2, facets2 = digikey.search(
+                keywords, limit=limit, category_id=sub[0]["category_id"],
+                param_filters=[(a["parameter_id"], a["value_id"]) for a in sub])
+            if infos2:
+                infos, facets, applied = infos2, facets2, sub
+                break
 
     cand, seen = [], set()
     for info in infos:
