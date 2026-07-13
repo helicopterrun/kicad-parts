@@ -25,7 +25,7 @@ const shown = computed(() => {
   const s = q.value.trim().toLowerCase()
   return (data.value?.parts || []).filter((p) => {
     if (missOnly.value && p.datasheet) return false
-    if (s && !`${p.part} ${p.value || ''} ${p.lcsc || ''} ${(p.refs || []).join(' ')}`.toLowerCase().includes(s)) return false
+    if (s && !`${p.part} ${p.value || ''} ${p.lcsc || ''} ${p.description || ''} ${(p.refs || []).join(' ')}`.toLowerCase().includes(s)) return false
     return true
   })
 })
@@ -95,6 +95,7 @@ onMounted(load)
           <span class="flex-1"></span>
           <span class="text-[10px] uppercase tracking-wide text-info bg-[#1e2a38] rounded-full px-1.5">{{ p.source }}</span>
         </div>
+        <div v-if="p.description" class="text-muted text-xs mb-1 break-words" :title="p.description">{{ p.description }}</div>
         <div v-if="p.refs?.length" class="text-muted text-xs font-mono break-words" title="reference designators">
           {{ p.refs.join(', ') }}
         </div>

@@ -134,12 +134,13 @@ def pcb_png(side: str = "top", st: BoardState = Depends(get_state)):
 # ---- parts ----
 @router.get("/parts")
 def parts(st: BoardState = Depends(get_state)):
-    """Parts overview + each part's reference designators & qty, joined from the BOM on
-    LCSC# (fallback MPN) — the inverse of the datasheet facet on the BOM tab."""
+    """Parts overview + each part's reference designators, qty, and human label (enriched
+    description, else designator-derived type), joined from the BOM on LCSC# (fallback MPN)
+    — the inverse of the datasheet facet on the BOM tab."""
     from collections import defaultdict
     data = st.parts()
     by_lcsc, by_mpn = defaultdict(list), defaultdict(list)
-    for r in st.bom()["rows"]:
+    for r in _bom_with_sourcing(st)["rows"]:      # overlaid rows → carry type + sourcing.description
         if r.get("lcsc"):
             by_lcsc[r["lcsc"]].append(r)
         if r.get("mpn"):
@@ -155,7 +156,10 @@ def parts(st: BoardState = Depends(get_state)):
                 if ref and ref not in seen:
                     seen.add(ref)
                     refs.append(ref)
-        out.append({**p, "refs": refs, "qty": qty or len(refs)})
+        m0 = matches[0] if matches else {}
+        label = (m0.get("sourcing") or {}).get("description") or m0.get("type") or ""
+        out.append({**p, "refs": refs, "qty": qty or len(refs), "type": m0.get("type", ""),
+                    "description": label})
     return {**data, "parts": out}
 
 
