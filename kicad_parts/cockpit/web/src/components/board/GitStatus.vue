@@ -80,6 +80,23 @@ async function pull() {
   finally { busy.value = ''; setTimeout(() => (flash.value = ''), 6000) }
 }
 
+// Fast-forwards local `main` from origin without checking it out, so it works even while
+// this branch is dirty — the case ordinary Pull can't cover.
+async function syncMain() {
+  if (!props.bid || busy.value) return
+  busy.value = 'main'; flash.value = ''
+  try {
+    const r = await sendJSON(boardUrl(props.bid, 'git/sync-main'), 'POST', {})
+    st.value = r
+    const br = r.main_branch || 'main'
+    if (r.synced_main) {
+      flash.value = r.main_commits ? `${br} +${r.main_commits}` : `${br} up to date`
+      if (r.main_commits) emit('pulled')
+    } else flash.value = r.error ? `${br} sync blocked` : `${br} sync failed`
+  } catch { flash.value = 'sync failed' }
+  finally { busy.value = ''; setTimeout(() => (flash.value = ''), 6000) }
+}
+
 onMounted(load)
 watch(() => props.bid, load)
 watch(() => live.pcbMtime, load)   // external commit/pull touched files → refresh local state
@@ -103,6 +120,9 @@ const title = computed(() => {
 })
 const canPull = computed(() => s.value.is_repo && s.value.behind > 0 && !s.value.dirty)
 const canPush = computed(() => s.value.is_repo && s.value.ahead > 0)   // ahead>0 ⇒ has upstream
+// Offered whenever we're on a side branch — unlike Pull it's dirty-safe (moves a ref only).
+const canSyncMain = computed(() => s.value.is_repo && !!s.value.branch
+                                   && !['main', 'master', 'HEAD'].includes(s.value.branch))
 </script>
 
 <template>
@@ -122,6 +142,10 @@ const canPush = computed(() => s.value.is_repo && s.value.ahead > 0)   // ahead>
     <button v-if="canPush" class="btn btn-primary !py-0.5 !px-2 text-xs" :disabled="!!busy" @click="push"
             :title="`push ${s.ahead} commit(s) to ${s.upstream}`">
       {{ busy === 'push' ? 'Pushing…' : `Push ↑${s.ahead}` }}
+    </button>
+    <button v-if="canSyncMain" class="btn !py-0.5 !px-2 text-xs" :disabled="!!busy" @click="syncMain"
+            title="fast-forward local main from origin (safe while this branch is dirty)">
+      {{ busy === 'main' ? 'Syncing…' : 'Sync main' }}
     </button>
     <span v-if="flash" class="text-xs text-muted whitespace-nowrap">{{ flash }}</span>
     <!-- inline commit form (wraps to its own line) -->

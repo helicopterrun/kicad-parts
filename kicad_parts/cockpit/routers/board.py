@@ -89,6 +89,12 @@ def git_pull(st: BoardState = Depends(get_state)):
     return gitinfo.pull(st.cfg.root)
 
 
+@router.post("/git/sync-main")
+def git_sync_main(st: BoardState = Depends(get_state)):
+    """Fast-forward local `main` from origin without checking it out — works on a dirty branch."""
+    return gitinfo.sync_main(st.cfg.root)
+
+
 @router.post("/git/commit")
 def git_commit(body: dict = Body(default={}), st: BoardState = Depends(get_state)):
     """Stage all + commit the working tree (dashboard-side edits). Local only, no push."""
