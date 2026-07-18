@@ -20,6 +20,7 @@ const GROUPS = [
   { label: 'Verify', keys: ['audit', 'review'] },
   { label: 'Sourcing', keys: ['parts', 'bom', 'jlcbasic'] },
   { label: 'Reference', keys: ['datasheets', 'notes'], docs: true },
+  { label: 'Ship', keys: ['stage', 'release'] },
 ]
 
 const labelOf = (key) =>
