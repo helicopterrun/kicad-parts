@@ -2,6 +2,7 @@
 import { ref, computed, watch, provide, onMounted } from 'vue'
 import { useBoards } from './stores/boards'
 import { useAudit } from './stores/audit'
+import { useAuth } from './stores/auth'
 import { useLive } from './stores/live'
 import { getJSON, boardUrl } from './api'
 
@@ -15,12 +16,15 @@ import PartsView from './components/board/PartsView.vue'
 import BomView from './components/board/BomView.vue'
 import JlcBasicView from './components/board/JlcBasicView.vue'
 import DatasheetsView from './components/board/DatasheetsView.vue'
+import StageView from './components/board/StageView.vue'
+import ReleaseView from './components/board/ReleaseView.vue'
 import NotesView from './components/board/NotesView.vue'
 import DocView from './components/board/DocView.vue'
 import LibraryView from './components/library/LibraryView.vue'
 import BoardNav from './components/board/BoardNav.vue'
 import BoardControls from './components/BoardControls.vue'
 import NewProductModal from './components/NewProductModal.vue'
+import TokenPrompt from './components/TokenPrompt.vue'
 
 const section = ref('board')   // 'board' | 'library'
 const showNewProduct = ref(false)
@@ -40,7 +44,9 @@ const TABS = [
   { key: 'bom', label: 'BOM', comp: BomView },
   { key: 'jlcbasic', label: 'JLC Basic', comp: JlcBasicView },
   { key: 'datasheets', label: 'Datasheets', comp: DatasheetsView },
+  { key: 'stage', label: 'Stage', comp: StageView },
   { key: 'notes', label: 'Notes', comp: NotesView },
+  { key: 'release', label: 'Release', comp: ReleaseView },
 ]
 const tab = ref('overview')
 const docTabs = ref([])   // [{ id, title, kind: 'md'|'html', ref }]
@@ -74,6 +80,7 @@ watch(() => live.pcbMtime, () => { if (boards.activeId) audit.load(boards.active
 watch(tab, () => { drawerOpen.value = false })   // navigating (incl. the audit chip) closes the drawer
 
 onMounted(async () => {
+  useAuth().listen()
   try { await boards.load() } catch (e) { console.error(e) }
   onActive(boards.activeId)
 })
@@ -141,5 +148,6 @@ onMounted(async () => {
     </main>
 
     <NewProductModal v-if="showNewProduct" @close="showNewProduct = false" />
+    <TokenPrompt />
   </div>
 </template>

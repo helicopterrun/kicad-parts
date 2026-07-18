@@ -7,6 +7,7 @@ from `static/` (mounted last so `/api/*` wins).
 """
 from __future__ import annotations
 
+import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -14,11 +15,15 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import auth
+from .jobs import ReleaseChecker, StageRunner
 from .registry import BoardRegistry
 from .boardstate import BoardStatePool
 from .libstate import LibraryState
 from .sse import EventBroker, LibraryBroker
-from .routers import board, boards, events, library, shots
+from .routers import board, boards, events, library, shots, stage
+
+_MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -35,6 +40,29 @@ def create_app() -> FastAPI:
     app.state.registry = BoardRegistry()
     app.state.pool = BoardStatePool(app.state.registry)
     app.state.library = LibraryState()
+    app.state.mutation_token, app.state.token_generated = auth.load_token()
+    app.state.stage_runner = StageRunner()
+    app.state.release_checker = ReleaseChecker()
+
+    @app.middleware("http")
+    async def _mutation_guard(request: Request, call_next):
+        # Writes need the operator secret; reads stay open. The cockpit is reachable through
+        # a public tunnel, so client IP / X-Forwarded-For prove nothing — never exempted.
+        if request.url.path.startswith("/api/") and request.method in _MUTATING:
+            sent = request.headers.get("X-Cockpit-Token", "")
+            if not (sent and secrets.compare_digest(sent, app.state.mutation_token)):
+                return JSONResponse(status_code=403,
+                                    content={"detail": "invalid or missing mutation token"})
+        return await call_next(request)
+
+    @app.get("/api/auth/check")
+    def _auth_required():
+        return {"required": True}
+
+    @app.post("/api/auth/check")
+    def _auth_ok():
+        # Reaching here means the middleware accepted the header — the token is valid.
+        return {"ok": True}
 
     @app.exception_handler(ValueError)
     async def _value_error(request: Request, exc: ValueError):
@@ -44,6 +72,7 @@ def create_app() -> FastAPI:
 
     app.include_router(boards.router)
     app.include_router(board.router)
+    app.include_router(stage.router)
     app.include_router(library.router)
     app.include_router(events.router)
     app.include_router(shots.router)
@@ -67,7 +96,11 @@ def run(args) -> int:
         print("note: SPA not built yet (kicad_parts/cockpit/static missing) — API only. "
               "Build it with `npm run build` in kicad_parts/cockpit/web.")
     print(f"KiCad cockpit → http://{args.host}:{args.port}   (Ctrl-C to stop)")
-    uvicorn.run(create_app(), host=args.host, port=args.port, log_level="warning")
+    app = create_app()
+    if app.state.token_generated:
+        print(f"mutation token (set {auth.TOKEN_ENV} or write {auth.DEFAULT_TOKEN_FILE} "
+              f"to persist): {app.state.mutation_token}")
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
     return 0
 
 
