@@ -51,6 +51,20 @@ def audit_run(st: BoardState = Depends(get_state)):
     return st.audit_state(force=True)
 
 
+@router.get("/review")
+def review(st: BoardState = Depends(get_state)):
+    """Peek at the last datasheet review (kb review) WITHOUT running one. Hydrates from
+    the committed .cockpit/review.json. {status: ready|stale|running|error|none}."""
+    return st.review_peek()
+
+
+@router.post("/review/run")
+def review_run(st: BoardState = Depends(get_state)):
+    """Kick off the LLM datasheet review on a background thread (minutes; needs
+    ANTHROPIC_API_KEY); returns {status:'running'}. Poll GET /review until ready."""
+    return st.review_state(force=True)
+
+
 @router.get("/mtime")
 def mtime(st: BoardState = Depends(get_state)):
     return {"mtime": st._mtime()}
@@ -383,7 +397,8 @@ def bom_cart_csv(bid: str, dist: str = "digikey", boards: int = 1,
 def datasheets(st: BoardState = Depends(get_state)):
     pdfs = st.datasheet_list()
     return {"poppler": bool(shutil.which("pdftoppm")),
-            "items": [{"i": i, "name": str(dsmod._rel(p, st.cfg.root))}
+            "items": [{"i": i, "name": str(dsmod._rel(p, st.cfg.root)),
+                       "slug": dsmod._slug(p)}     # review findings cite by slug
                       for i, p in enumerate(pdfs)]}
 
 

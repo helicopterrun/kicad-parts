@@ -71,11 +71,17 @@ async function doSearch() {
 }
 
 watch(() => props.bid, () => { idx.value = -1; loadList() })
-if (nav) watch(() => nav.dsRequest.value, (req) => {
+function applyRequest(req) {
   if (!req) return
+  nav.dsRequest.value = null   // consume — a later remount must not replay it
   load(req.ds).then(() => { if (req.page) jump(req.page) })
+}
+if (nav) watch(() => nav.dsRequest.value, applyRequest)
+onMounted(async () => {
+  await loadList()
+  // a deep-link fired while this tab was unmounted (e.g. Review page-cite chip)
+  if (nav) applyRequest(nav.dsRequest.value)
 })
-onMounted(loadList)
 </script>
 
 <template>

@@ -17,7 +17,7 @@ const emit = defineEmits(['update:modelValue'])
 const GROUPS = [
   { label: 'Overview', keys: ['overview'] },
   { label: 'Design', keys: ['schematic', 'pcb2d', 'pcb3d'] },
-  { label: 'Verify', keys: ['audit'] },
+  { label: 'Verify', keys: ['audit', 'review'] },
   { label: 'Sourcing', keys: ['parts', 'bom', 'jlcbasic'] },
   { label: 'Reference', keys: ['datasheets', 'notes'], docs: true },
 ]
