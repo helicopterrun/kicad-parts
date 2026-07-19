@@ -9,6 +9,7 @@ import { getJSON, boardUrl } from './api'
 import OverviewView from './components/board/OverviewView.vue'
 import AuditView from './components/board/AuditView.vue'
 import ReviewView from './components/board/ReviewView.vue'
+import DiffView from './components/board/DiffView.vue'
 import SchematicView from './components/board/SchematicView.vue'
 import Pcb2dView from './components/board/Pcb2dView.vue'
 import Pcb3dView from './components/board/Pcb3dView.vue'
@@ -37,6 +38,7 @@ const TABS = [
   { key: 'overview', label: 'Overview', comp: OverviewView },
   { key: 'audit', label: 'Audit', comp: AuditView },
   { key: 'review', label: 'Review', comp: ReviewView },
+  { key: 'diff', label: 'Diff', comp: DiffView },
   { key: 'schematic', label: 'Schematic', comp: SchematicView },
   { key: 'pcb2d', label: 'PCB 2D', comp: Pcb2dView },
   { key: 'pcb3d', label: 'PCB 3D', comp: Pcb3dView },

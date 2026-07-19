@@ -70,6 +70,32 @@ def mtime(st: BoardState = Depends(get_state)):
     return {"mtime": st._mtime()}
 
 
+# ---- board revision diff (kb board-diff) ----
+@router.get("/revisions")
+def revisions(n: int = 20, st: BoardState = Depends(get_state)):
+    """Commits that actually touched this board file — the Diff tab's revision picker."""
+    return {"revisions": st.board_revisions(n)}
+
+
+@router.get("/diff")
+def board_diff(old: str, new: str | None = None, st: BoardState = Depends(get_state)):
+    """Structural delta between two revisions: components added/removed/moved, net
+    changes, copper counts. `new` omitted compares against the working tree, so
+    uncommitted edits show up. Returns {"error": ...} rather than raising."""
+    if not old:
+        raise HTTPException(400, "old revision is required")
+    return st.board_diff(old, new)
+
+
+@router.get("/diff.svg")
+def board_diff_svg(old: str, new: str | None = None, side: str = "top",
+                   st: BoardState = Depends(get_state)):
+    """Colour-tinted overlay of the two revisions (old red, new blue), cached by blob
+    hash. SVG because a flatpak kicad-cli can't export PDF headlessly."""
+    return _bytes_or_404(st.board_diff_svg(old, new, side), _SVG,
+                         "could not render an overlay for those revisions")
+
+
 # ---- git sync ----
 @router.get("/git")
 def git_status(st: BoardState = Depends(get_state)):
