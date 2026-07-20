@@ -4,7 +4,6 @@ __pycache__/
 *.egg-info/
 .index/
 .datasheet-cache/
-.cockpit-feedback.md
 build/
 dist/
 
