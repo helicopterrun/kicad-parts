@@ -67,8 +67,8 @@ def test_stage_queue_lifecycle(client):
 
 
 def test_feedback_report_appends_markdown(client):
-    assert client.post("/api/feedback", json={"kind": "bug", "title": "bad thing"}).status_code == 403
-    created = client.post("/api/feedback", headers={"X-Cockpit-Token": TOKEN}, json={
+    # feedback is exempt from the mutation guard — no token required
+    created = client.post("/api/feedback", json={
         "kind": "feature",
         "title": "add issue inbox",
         "details": "Capture reports from the header.",
@@ -86,6 +86,12 @@ def test_feedback_report_appends_markdown(client):
     assert "- [ ] [feature] add issue inbox" in text
     assert "  - board: fixture-board" in text
     assert "Capture reports from the header." in text
+
+    # also works with a token (token is ignored for exempt paths)
+    bug = client.post("/api/feedback", headers={"X-Cockpit-Token": TOKEN},
+                      json={"kind": "bug", "title": "bad thing"})
+    assert bug.status_code == 200
+    assert bug.json()["report"]["kind"] == "bug"
 
 
 def test_release_peek_none_then_running(client):
