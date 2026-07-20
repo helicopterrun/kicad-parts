@@ -31,7 +31,7 @@ class SymRecord:
     fp_id: str = ""
     datasheet: str = ""
     extends: str = ""
-    source: str = "stock"   # "stock" | "house"
+    source: str = "stock"   # "stock" | "house" | "import"
 
 
 _NAME_RE = re.compile(r'\(symbol\s+"([^"]+)"')
@@ -119,6 +119,9 @@ def _lib_paths() -> list[tuple[Path, str]]:
     house = paths.house_sym()
     if house.exists():
         out.append((house, "house"))
+    imports = paths.imported_libraries_dir()
+    if imports.exists():
+        out += [(p, "import") for p in sorted(imports.rglob("*.kicad_sym"))]
     return out
 
 
@@ -196,8 +199,9 @@ def _run_index(args) -> int:
     records = build(force=args.rebuild)
     dt = time.monotonic() - t0
     n_house = sum(1 for r in records if r.source == "house")
+    n_import = sum(1 for r in records if r.source == "import")
     print(f"✓ index: {len(records)} symbols "
-          f"({len(records) - n_house} stock + {n_house} house) "
+          f"({len(records) - n_house - n_import} stock + {n_house} house + {n_import} import) "
           f"in {dt:.2f}s  -> {paths.index_cache()}")
     return 0
 

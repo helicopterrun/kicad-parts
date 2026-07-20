@@ -3,6 +3,7 @@ import { ref, onMounted, onUnmounted } from 'vue'
 import { useLib } from '../../stores/lib'
 import SearchView from './SearchView.vue'
 import CatalogView from './CatalogView.vue'
+import ImportView from './ImportView.vue'
 import StandardView from './StandardView.vue'
 import ScaffoldView from './ScaffoldView.vue'
 import SymbolEditor from './SymbolEditor.vue'
@@ -10,6 +11,7 @@ import SymbolEditor from './SymbolEditor.vue'
 const lib = useLib()
 const SUB = [
   { key: 'catalog', label: 'Catalog', comp: CatalogView },
+  { key: 'import', label: 'Import', comp: ImportView },
   { key: 'search', label: 'Search', comp: SearchView },
   { key: 'editor', label: 'Editor', comp: SymbolEditor },
   { key: 'scaffold', label: 'Scaffold', comp: ScaffoldView },
