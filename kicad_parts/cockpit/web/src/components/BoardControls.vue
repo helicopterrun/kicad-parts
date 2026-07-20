@@ -9,7 +9,7 @@ import GitStatus from './board/GitStatus.vue'
 
 const section = defineModel('section')       // 'board' | 'library'
 const tab = defineModel('tab')
-defineEmits(['add-board', 'new-product', 'pulled'])
+defineEmits(['new-board', 'new-product', 'add-github', 'pulled'])
 const props = defineProps({ layout: { type: String, default: 'row' } })
 
 const boards = useBoards()
@@ -41,9 +41,10 @@ const showAudit = computed(() =>
               class="bg-[#2d2f34] border border-line rounded-md px-2 py-1.5 sm:py-1 text-fg w-full sm:w-auto">
         <option v-for="b in boards.boards" :key="b.id" :value="b.id">{{ b.title }}</option>
       </select>
-      <div class="flex gap-2">
-        <button class="btn flex-1 sm:flex-none" @click="$emit('add-board')">+ Board</button>
-        <button class="btn flex-1 sm:flex-none" @click="$emit('new-product')">+ Product</button>
+      <div class="flex gap-2 flex-wrap">
+        <button class="btn flex-1 sm:flex-none" @click="$emit('new-board')">New Board</button>
+        <button class="btn flex-1 sm:flex-none" @click="$emit('new-product')">New Product</button>
+        <button class="btn flex-1 sm:flex-none" @click="$emit('add-github')">Add from GitHub</button>
       </div>
 
       <GitStatus :bid="boards.activeId" @pulled="$emit('pulled')" />
