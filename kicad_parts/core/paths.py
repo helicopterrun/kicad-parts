@@ -34,6 +34,10 @@ def house_pretty() -> Path:
     return house_lib_dir() / "House.pretty"
 
 
+def imported_libraries_dir() -> Path:
+    return house_lib_dir() / "Library" / "imports"
+
+
 def catalog_csv() -> Path:
     return parts_root() / "catalog.csv"
 

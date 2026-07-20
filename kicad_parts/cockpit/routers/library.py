@@ -9,7 +9,7 @@ import os
 
 from fastapi import APIRouter, Body, HTTPException, Request, Response
 
-from ... import index, catalog, scaffold, preview, houselib, libtable, standard, symmodel
+from ... import index, catalog, scaffold, preview, houselib, libimport, libtable, standard, symmodel
 from ...core import paths
 from ...webapp import _discover_projects
 from kicad_bench.core import footprints as _fpmod
@@ -288,6 +288,18 @@ def post_standard_add(request: Request, body: dict = Body(...)):
         ok, msg = standard.add_to_wishlist(body.get("id", ""))
         st.invalidate()
     return {"ok": ok, "message": msg}
+
+
+@router.post("/import")
+def post_import_library(request: Request, body: dict = Body(...)):
+    st = _mut(request)
+    with st.lock:
+        try:
+            res = libimport.import_library(body.get("source", ""), body.get("name", ""))
+        except (ValueError, FileExistsError) as ex:
+            raise HTTPException(400, str(ex))
+        st.invalidate()
+    return res
 
 
 @router.post("/sync")

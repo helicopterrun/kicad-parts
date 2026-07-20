@@ -52,12 +52,17 @@ def _stage_fp(pretty: Path, name: str) -> Path:
 
 
 def resolve_symbol(lib_id: str) -> tuple[Path, str]:
-    """'Lib:Name' -> (.kicad_sym path, symbol name). House and stock both supported."""
+    """'Lib:Name' -> (.kicad_sym path, symbol name). House, imported, and stock supported."""
     if ":" not in lib_id:
         raise PreviewError(f"not a lib_id: {lib_id!r} (expected 'Lib:Name')")
     lib, name = lib_id.split(":", 1)
     if lib == "House":
         return paths.house_sym(), name
+    imports = paths.imported_libraries_dir()
+    if imports.exists():
+        matches = sorted(imports.rglob(f"{lib}.kicad_sym"))
+        if matches:
+            return matches[0], name
     sym_dir = paths.stock_symbols_dir()
     if not sym_dir:
         raise PreviewError("no stock symbol dir")
@@ -152,12 +157,17 @@ def export_sym_svg(lib_id: str) -> bytes:
 
 
 def resolve_footprint(fp_id: str) -> tuple[Path, str]:
-    """'Lib:Name' -> (.pretty dir, footprint name). House and stock both supported."""
+    """'Lib:Name' -> (.pretty dir, footprint name). House, imported, and stock supported."""
     if ":" not in fp_id:
         raise PreviewError(f"not an fp_id: {fp_id!r}")
     lib, name = fp_id.split(":", 1)
     if lib == "House":
         return paths.house_pretty(), name
+    imports = paths.imported_libraries_dir()
+    if imports.exists():
+        matches = sorted(imports.rglob(f"{lib}.pretty"))
+        if matches:
+            return matches[0], name
     sysdir = footprints.system_footprint_dir()
     if not sysdir:
         raise PreviewError("no stock footprint dir")
@@ -204,17 +214,24 @@ def suggest_footprints(fp_filters: str, limit: int = 30) -> list[str]:
 
 
 def search_footprints(query: str, limit: int = 40) -> list[str]:
-    """Free-text substring search over all stock footprint names."""
+    """Free-text substring search over imported + stock footprint names."""
     sysdir = footprints.system_footprint_dir()
-    if not sysdir:
+    roots = []
+    imports = paths.imported_libraries_dir()
+    if imports.exists():
+        roots.append(imports)
+    if sysdir:
+        roots.append(sysdir)
+    if not roots:
         return []
     q = query.lower().strip()
     out = []
-    for pretty in sorted(sysdir.glob("*.pretty")):
-        lib = pretty.stem
-        for mod in pretty.glob("*.kicad_mod"):
-            if q in mod.stem.lower() or q in lib.lower():
-                out.append(f"{lib}:{mod.stem}")
+    for root in roots:
+        for pretty in sorted(root.rglob("*.pretty")):
+            lib = pretty.stem
+            for mod in pretty.glob("*.kicad_mod"):
+                if q in mod.stem.lower() or q in lib.lower():
+                    out.append(f"{lib}:{mod.stem}")
                 if len(out) >= limit:
                     return out
     return out
