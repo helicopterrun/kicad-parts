@@ -27,6 +27,7 @@ def client(tmp_path, monkeypatch):
         '[[boards]]\nname = "fixture-board"\nroot_sch = "fixture-board.kicad_sch"\n'
     )
     monkeypatch.setenv("KICAD_COCKPIT_WORKSPACE", str(tmp_path))
+    monkeypatch.setenv("KICAD_PARTS_ROOT", str(tmp_path / "parts-root"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
     monkeypatch.setenv("KICAD_COCKPIT_TOKEN", TOKEN)
     from kicad_parts.cockpit.app import create_app
@@ -63,6 +64,28 @@ def test_stage_queue_lifecycle(client):
 
     cleared = client.delete(f"/api/board/{bid}/stage/jobs", headers=headers).json()
     assert cleared["cleared"] == 1 and cleared["jobs"] == []
+
+
+def test_feedback_report_appends_markdown(client):
+    assert client.post("/api/feedback", json={"kind": "bug", "title": "bad thing"}).status_code == 403
+    created = client.post("/api/feedback", headers={"X-Cockpit-Token": TOKEN}, json={
+        "kind": "feature",
+        "title": "add issue inbox",
+        "details": "Capture reports from the header.",
+        "board": "fixture-board",
+        "tab": "overview",
+    })
+    assert created.status_code == 200
+    body = created.json()
+    assert body["ok"] is True
+    assert body["report"] == {"kind": "feature", "title": "add issue inbox"}
+
+    from pathlib import Path
+    text = Path(body["path"]).read_text()
+    assert "# Cockpit feedback" in text
+    assert "- [ ] [feature] add issue inbox" in text
+    assert "  - board: fixture-board" in text
+    assert "Capture reports from the header." in text
 
 
 def test_release_peek_none_then_running(client):
