@@ -11,6 +11,7 @@ from fastapi import APIRouter, Body, HTTPException, Request, Response
 
 from ... import index, catalog, scaffold, preview, houselib, libimport, libtable, standard, symmodel
 from ...core import paths
+from .. import gitinfo
 from ...webapp import _discover_projects
 from kicad_bench.core import footprints as _fpmod
 from kicad_bench import datasheet as dsmod
@@ -104,6 +105,47 @@ def get_standard():
 @router.get("/projects")
 def projects():
     return {"projects": _discover_projects()}
+
+
+# ── git sync for library assets ───────────────────────────────────────────────
+def _library_root() -> os.PathLike:
+    return paths.parts_root()
+
+
+@router.get("/git")
+def git_status():
+    return gitinfo.status(_library_root())
+
+
+@router.post("/git/refresh")
+def git_refresh():
+    return gitinfo.refresh(_library_root())
+
+
+@router.post("/git/pull")
+def git_pull(request: Request):
+    result = gitinfo.pull(_library_root())
+    if result.get("pulled") and result.get("changed_commits"):
+        _state(request).invalidate()
+    return result
+
+
+@router.post("/git/sync-main")
+def git_sync_main(request: Request):
+    result = gitinfo.sync_main(_library_root())
+    if result.get("synced_main") and result.get("main_commits"):
+        _state(request).invalidate()
+    return result
+
+
+@router.post("/git/commit")
+def git_commit(body: dict = Body(default={})):
+    return gitinfo.commit(_library_root(), (body or {}).get("message", ""))
+
+
+@router.post("/git/push")
+def git_push():
+    return gitinfo.push(_library_root())
 
 
 # ── datasheet viewer (parts-library Datasheets/, reusing kicad_bench.datasheet) ──
