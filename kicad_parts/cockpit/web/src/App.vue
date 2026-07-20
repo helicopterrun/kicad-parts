@@ -109,7 +109,9 @@ onMounted(async () => {
 
       <!-- MOBILE (<md): a board opens the drawer to pick/inspect it; library keeps the toggle to return -->
       <button v-if="section === 'board'" class="md:hidden flex-1 min-w-0 inline-flex items-center gap-1 text-left" @click="drawerOpen = true">
-        <span class="font-semibold text-fg truncate">{{ boards.active?.title || 'board' }}</span>
+        <span class="font-semibold text-fg truncate">
+          {{ boards.active ? `${boards.active.product || boards.active.title} · ${boards.active.board || boards.active.title}` : 'board' }}
+        </span>
         <span class="text-[10px] opacity-70 shrink-0">▾</span>
       </button>
       <BoardControls v-else class="md:hidden flex-1" layout="row" v-model:section="section" v-model:tab="tab" />
