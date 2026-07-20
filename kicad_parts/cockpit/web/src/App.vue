@@ -24,12 +24,16 @@ import DocView from './components/board/DocView.vue'
 import LibraryView from './components/library/LibraryView.vue'
 import BoardNav from './components/board/BoardNav.vue'
 import BoardControls from './components/BoardControls.vue'
+import AddGithubProductModal from './components/AddGithubProductModal.vue'
+import NewBoardModal from './components/NewBoardModal.vue'
 import NewProductModal from './components/NewProductModal.vue'
 import ReportIssueModal from './components/ReportIssueModal.vue'
 import TokenPrompt from './components/TokenPrompt.vue'
 
 const section = ref('board')   // 'board' | 'library'
+const showNewBoard = ref(false)
 const showNewProduct = ref(false)
+const showAddGithub = ref(false)
 const showReport = ref(false)
 const drawerOpen = ref(false)  // mobile nav drawer (holds board picker + git + audit + nav)
 const boards = useBoards()
@@ -63,12 +67,6 @@ provide('nav', { dsRequest, openDatasheet, goTab: (k) => { tab.value = k } })
 const activeId = computed(() => boards.activeId)
 const activeDoc = computed(() => docTabs.value.find((d) => d.id === tab.value) || null)
 const current = computed(() => TABS.find((t) => t.key === tab.value)?.comp || OverviewView)
-
-async function addBoard() {
-  const repo = prompt('Path to a KiCad project repo to adopt (runs kb init):')
-  if (!repo) return
-  try { await boards.addBoard(repo.trim()) } catch (e) { alert('Add board failed: ' + e) }
-}
 
 async function onActive(bid) {
   if (!bid) return
@@ -106,7 +104,8 @@ onMounted(async () => {
 
       <!-- DESKTOP (md+): the full working-set inline -->
       <BoardControls class="hidden md:flex" layout="row" v-model:section="section" v-model:tab="tab"
-                     @add-board="addBoard" @new-product="showNewProduct = true" @pulled="onActive(boards.activeId)" />
+                     @new-board="showNewBoard = true" @new-product="showNewProduct = true"
+                     @add-github="showAddGithub = true" @pulled="onActive(boards.activeId)" />
 
       <!-- MOBILE (<md): a board opens the drawer to pick/inspect it; library keeps the toggle to return -->
       <button v-if="section === 'board'" class="md:hidden flex-1 min-w-0 inline-flex items-center gap-1 text-left" @click="drawerOpen = true">
@@ -134,7 +133,9 @@ onMounted(async () => {
       <BoardNav v-model="tab" v-model:drawerOpen="drawerOpen" :tabs="TABS" :doc-tabs="docTabs">
         <template #drawer-top>
           <BoardControls layout="stack" v-model:section="section" v-model:tab="tab"
-                         @add-board="addBoard" @new-product="showNewProduct = true; drawerOpen = false"
+                         @new-board="showNewBoard = true; drawerOpen = false"
+                         @new-product="showNewProduct = true; drawerOpen = false"
+                         @add-github="showAddGithub = true; drawerOpen = false"
                          @pulled="onActive(boards.activeId)" />
         </template>
       </BoardNav>
@@ -145,7 +146,7 @@ onMounted(async () => {
             <component v-else :is="current" :key="activeId + tab" :bid="activeId" />
           </KeepAlive>
         </template>
-        <div v-else class="p-8 text-muted">No boards found. Use “+ Product” to scaffold a new one, or “+ Board” to adopt an existing KiCad project.</div>
+        <div v-else class="p-8 text-muted">No boards found. Use New Product or Add from GitHub to start.</div>
       </main>
     </template>
 
@@ -154,7 +155,9 @@ onMounted(async () => {
       <LibraryView />
     </main>
 
+    <NewBoardModal v-if="showNewBoard" @close="showNewBoard = false" />
     <NewProductModal v-if="showNewProduct" @close="showNewProduct = false" />
+    <AddGithubProductModal v-if="showAddGithub" @close="showAddGithub = false" />
     <ReportIssueModal v-if="showReport" :board="boards.active" :section="section" :tab="tab" @close="showReport = false" />
     <TokenPrompt />
   </div>

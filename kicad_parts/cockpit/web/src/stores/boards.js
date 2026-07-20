@@ -22,6 +22,18 @@ export const useBoards = defineStore('boards', {
       this.activeId = d.active
       return d
     },
+    async addProductFromGithub({ url, name }) {
+      const d = await sendJSON('/api/boards/github', 'POST', { url, name })
+      await this.load()
+      if (d.active) this.activeId = d.active
+      return d
+    },
+    async addBoardToProduct({ productId, board, template }) {
+      const d = await sendJSON(`/api/boards/${encodeURIComponent(productId)}/boards`, 'POST', { board, template })
+      await this.load()
+      if (d.active) this.activeId = d.active
+      return d
+    },
     async templates() {
       return getJSON('/api/boards/templates')   // { templates: [...], default }
     },
