@@ -5,7 +5,7 @@ import { ref, computed, watch, onMounted } from 'vue'
 import { getJSON, sendJSON, boardUrl } from '../../api'
 import { useLive } from '../../stores/live'
 
-const props = defineProps({ bid: String })
+const props = defineProps({ bid: String, baseUrl: String })
 const emit = defineEmits(['pulled', 'committed'])
 const live = useLive()
 
@@ -16,16 +16,20 @@ const showCommit = ref(false)
 const showDetails = ref(false)
 const commitMsg = ref('')
 
+function gitUrl(path) {
+  return props.baseUrl ? `${props.baseUrl}/${path}` : boardUrl(props.bid, path)
+}
+
 async function load() {
-  if (!props.bid) { st.value = null; return }
-  try { st.value = await getJSON(boardUrl(props.bid, 'git')) }
+  if (!props.baseUrl && !props.bid) { st.value = null; return }
+  try { st.value = await getJSON(gitUrl('git')) }
   catch { st.value = null }
 }
 async function check() {
-  if (!props.bid || busy.value) return
+  if ((!props.baseUrl && !props.bid) || busy.value) return
   busy.value = 'check'; flash.value = ''
   try {
-    st.value = await sendJSON(boardUrl(props.bid, 'git/refresh'), 'POST', {})
+    st.value = await sendJSON(gitUrl('git/refresh'), 'POST', {})
     if (st.value?.error) flash.value = 'could not load version'
     else if (st.value?.behind) flash.value = `${st.value.behind} update${st.value.behind === 1 ? '' : 's'} available`
     else flash.value = 'latest version loaded'
@@ -35,7 +39,8 @@ async function check() {
 // A sensible default message from the changed paths — friendly names for the common
 // cockpit-written files, else the changed basenames.
 const _KNOWN = { 'bom_sourcing.json': 'sourcing', 'bom_alternates.json': 'alternates',
-                 'working-notes.md': 'notes', 'todos.md': 'todos', 'phase.json': 'board phase' }
+                 'working-notes.md': 'notes', 'todos.md': 'todos', 'phase.json': 'board phase',
+                 'catalog.csv': 'catalog', 'House.kicad_sym': 'symbols' }
 function defaultMsg() {
   const names = [...new Set((s.value.changed || []).map((c) => c.path.split('/').pop()))]
   if (!names.length) return 'Update from cockpit'
@@ -51,29 +56,29 @@ function openCommit() {
 }
 async function commit() {
   const message = commitMsg.value.trim()
-  if (!props.bid || busy.value || !message) return
+  if ((!props.baseUrl && !props.bid) || busy.value || !message) return
   busy.value = 'commit'; flash.value = ''
   try {
-    st.value = await sendJSON(boardUrl(props.bid, 'git/commit'), 'POST', { message })
+    st.value = await sendJSON(gitUrl('git/commit'), 'POST', { message })
     if (st.value?.committed) { flash.value = 'saved locally'; showCommit.value = false; emit('committed') }
     else flash.value = st.value?.error || 'save failed'
   } catch { flash.value = 'save failed' }
   finally { busy.value = ''; setTimeout(() => (flash.value = ''), 5000) }
 }
 async function push() {
-  if (!props.bid || busy.value) return
+  if ((!props.baseUrl && !props.bid) || busy.value) return
   busy.value = 'push'; flash.value = ''
   try {
-    st.value = await sendJSON(boardUrl(props.bid, 'git/push'), 'POST', {})
+    st.value = await sendJSON(gitUrl('git/push'), 'POST', {})
     flash.value = st.value?.pushed ? 'saved to GitHub' : (st.value?.error || 'GitHub save failed')
   } catch { flash.value = 'GitHub save failed' }
   finally { busy.value = ''; setTimeout(() => (flash.value = ''), 6000) }
 }
 async function pull() {
-  if (!props.bid || busy.value) return
+  if ((!props.baseUrl && !props.bid) || busy.value) return
   busy.value = 'pull'; flash.value = ''
   try {
-    const r = await sendJSON(boardUrl(props.bid, 'git/pull'), 'POST', {})
+    const r = await sendJSON(gitUrl('git/pull'), 'POST', {})
     st.value = r
     if (r.pulled) {
       flash.value = r.changed_commits ? `synced ${r.changed_commits} update${r.changed_commits === 1 ? '' : 's'}` : 'already synced'
@@ -86,10 +91,10 @@ async function pull() {
 // Fast-forwards local `main` from origin without checking it out, so it works even while
 // this branch is dirty — the case ordinary Pull can't cover.
 async function syncMain() {
-  if (!props.bid || busy.value) return
+  if ((!props.baseUrl && !props.bid) || busy.value) return
   busy.value = 'main'; flash.value = ''
   try {
-    const r = await sendJSON(boardUrl(props.bid, 'git/sync-main'), 'POST', {})
+    const r = await sendJSON(gitUrl('git/sync-main'), 'POST', {})
     st.value = r
     const br = r.main_branch || 'main'
     if (r.synced_main) {
@@ -101,7 +106,7 @@ async function syncMain() {
 }
 
 onMounted(load)
-watch(() => props.bid, load)
+watch(() => [props.bid, props.baseUrl], load)
 watch(() => live.pcbMtime, load)   // external commit/pull touched files → refresh local state
 watch(() => live.schMtime, load)
 
