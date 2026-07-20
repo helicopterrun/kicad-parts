@@ -25,10 +25,12 @@ import LibraryView from './components/library/LibraryView.vue'
 import BoardNav from './components/board/BoardNav.vue'
 import BoardControls from './components/BoardControls.vue'
 import NewProductModal from './components/NewProductModal.vue'
+import ReportIssueModal from './components/ReportIssueModal.vue'
 import TokenPrompt from './components/TokenPrompt.vue'
 
 const section = ref('board')   // 'board' | 'library'
 const showNewProduct = ref(false)
+const showReport = ref(false)
 const drawerOpen = ref(false)  // mobile nav drawer (holds board picker + git + audit + nav)
 const boards = useBoards()
 const audit = useAudit()
@@ -122,6 +124,9 @@ onMounted(async () => {
       </span>
       <!-- MOBILE hamburger: board section only (library has no sub-nav) -->
       <button v-if="section === 'board'" class="md:hidden text-fg text-2xl leading-none px-1.5 -mr-1" @click="drawerOpen = true" aria-label="Open menu">☰</button>
+      <button class="btn !py-1 !px-2.5 text-xs" title="Report a bug or request a feature" @click="showReport = true">
+        Report
+      </button>
     </header>
 
     <!-- BOARD section -->
@@ -150,6 +155,7 @@ onMounted(async () => {
     </main>
 
     <NewProductModal v-if="showNewProduct" @close="showNewProduct = false" />
+    <ReportIssueModal v-if="showReport" :board="boards.active" :section="section" :tab="tab" @close="showReport = false" />
     <TokenPrompt />
   </div>
 </template>

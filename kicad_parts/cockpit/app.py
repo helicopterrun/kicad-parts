@@ -21,7 +21,7 @@ from .registry import BoardRegistry
 from .boardstate import BoardStatePool
 from .libstate import LibraryState
 from .sse import EventBroker, LibraryBroker
-from .routers import board, boards, events, library, shots, stage
+from .routers import board, boards, events, feedback, library, shots, stage
 
 _MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
 
@@ -76,6 +76,7 @@ def create_app() -> FastAPI:
     app.include_router(library.router)
     app.include_router(events.router)
     app.include_router(shots.router)
+    app.include_router(feedback.router)
 
     if STATIC_DIR.is_dir():
         # Serve index.html with no-cache so a rebuilt SPA is always picked up (the hashed
