@@ -14,18 +14,54 @@ const title = ref('')
 const details = ref('')
 const status = ref('')
 const busy = ref(false)
+const files = ref([])
 
-const canSubmit = computed(() => title.value.trim().length > 0 && !busy.value)
+const MAX_FILES = 5
+const MAX_FILE_BYTES = 8 * 1024 * 1024
+const invalid = computed(() => {
+  if (!title.value.trim()) return 'title is required'
+  if (files.value.length > MAX_FILES) return `attach ${MAX_FILES} files or fewer`
+  const tooLarge = files.value.find((f) => f.size > MAX_FILE_BYTES)
+  if (tooLarge) return `${tooLarge.name} is larger than 8 MiB`
+  return ''
+})
+const canSubmit = computed(() => !invalid.value && !busy.value)
+
+function onFiles(e) {
+  files.value = Array.from(e.target.files || [])
+}
+
+function fmtSize(bytes) {
+  if (bytes > 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MiB`
+  if (bytes > 1024) return `${Math.ceil(bytes / 1024)} KiB`
+  return `${bytes} B`
+}
+
+function fileData(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve({
+      name: file.name,
+      type: file.type,
+      size: file.size,
+      data_url: reader.result,
+    })
+    reader.onerror = () => reject(reader.error || new Error(`could not read ${file.name}`))
+    reader.readAsDataURL(file)
+  })
+}
 
 async function submit() {
   if (!canSubmit.value) return
   busy.value = true
   status.value = ''
   try {
+    const attachments = await Promise.all(files.value.map(fileData))
     const res = await sendJSON('/api/feedback', 'POST', {
       kind: kind.value,
       title: title.value,
       details: details.value,
+      attachments,
       board: props.board?.title || '',
       tab: props.section === 'board' ? props.tab : 'library',
       context: props.section,
@@ -35,6 +71,7 @@ async function submit() {
     status.value = `Saved to ${res.path}`
     title.value = ''
     details.value = ''
+    files.value = []
   } catch (e) {
     status.value = String(e)
   } finally {
@@ -76,6 +113,20 @@ async function submit() {
                     placeholder="what happened, what you expected, or why this would help"></textarea>
         </label>
 
+        <label class="flex flex-col gap-1">
+          <span class="text-[11px] uppercase tracking-wider text-muted">Attachments</span>
+          <input type="file" multiple accept="image/*,.pdf,.txt,.log,.csv,.json,.zip"
+                 class="bg-panel border border-line rounded-md px-2.5 py-2 text-fg"
+                 @change="onFiles" />
+        </label>
+        <div v-if="files.length" class="flex flex-wrap gap-1.5 text-xs">
+          <span v-for="f in files" :key="f.name + f.size"
+                class="badge"
+                :class="f.size > MAX_FILE_BYTES ? 'border-warn text-warn' : 'border-line text-muted'">
+            {{ f.name }} · {{ fmtSize(f.size) }}
+          </span>
+        </div>
+
         <div class="flex items-center gap-2 flex-wrap">
           <button class="btn btn-primary" type="submit" :disabled="!canSubmit">
             {{ busy ? 'Saving...' : 'Save report' }}
@@ -84,6 +135,7 @@ async function submit() {
           <span v-if="status" class="text-xs" :class="status.startsWith('Saved') ? 'text-ok' : 'text-warn'">
             {{ status }}
           </span>
+          <span v-else-if="invalid" class="text-xs text-muted">{{ invalid }}</span>
         </div>
       </form>
     </div>
