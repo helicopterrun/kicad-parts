@@ -5,6 +5,24 @@ export const useBoards = defineStore('boards', {
   state: () => ({ boards: [], activeId: null, error: '' }),
   getters: {
     active: (s) => s.boards.find((b) => b.id === s.activeId) || null,
+    products: (s) => {
+      const seen = new Set()
+      return s.boards.filter((b) => {
+        const key = b.product_key || b.config_path || b.id
+        if (seen.has(key)) return false
+        seen.add(key)
+        return true
+      }).map((b) => ({ key: b.product_key || b.config_path || b.id, name: b.product || b.title, firstId: b.id }))
+    },
+    activeProductKey: (s) => {
+      const active = s.boards.find((b) => b.id === s.activeId)
+      return active?.product_key || active?.config_path || active?.id || ''
+    },
+    boardsForActiveProduct: (s) => {
+      const active = s.boards.find((b) => b.id === s.activeId)
+      const key = active?.product_key || active?.config_path || active?.id
+      return key ? s.boards.filter((b) => (b.product_key || b.config_path || b.id) === key) : []
+    },
   },
   actions: {
     async load() {
@@ -15,6 +33,10 @@ export const useBoards = defineStore('boards', {
     async setActive(id) {
       const d = await sendJSON('/api/boards/active', 'PUT', { id })
       this.activeId = d.active
+    },
+    async setActiveProduct(key) {
+      const target = this.boards.find((b) => (b.product_key || b.config_path || b.id) === key)
+      if (target) await this.setActive(target.id)
     },
     async addBoard(repo) {
       const d = await sendJSON('/api/boards', 'POST', { repo })

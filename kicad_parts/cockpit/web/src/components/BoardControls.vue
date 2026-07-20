@@ -20,6 +20,13 @@ async function switchBoard(id) {
   boards.activeId = id                        // optimistic; App watches activeId → onActive
   try { await boards.setActive(id) } catch (e) { console.error('persist active board failed', e) }
 }
+async function switchProduct(key) {
+  if (!key || key === boards.activeProductKey) return
+  const target = boards.boards.find((b) => (b.product_key || b.config_path || b.id) === key)
+  if (!target) return
+  boards.activeId = target.id
+  try { await boards.setActive(target.id) } catch (e) { console.error('persist active product failed', e) }
+}
 // Audit verdict is a status readout: always shown in the drawer; in the compact header only
 // where it's the subject of the page (Overview / Audit), to save space.
 const showAudit = computed(() =>
@@ -37,9 +44,13 @@ const showAudit = computed(() =>
     </div>
 
     <template v-if="section === 'board'">
+      <select :value="boards.activeProductKey || ''" @change="switchProduct($event.target.value)"
+              class="bg-[#2d2f34] border border-line rounded-md px-2 py-1.5 sm:py-1 text-fg w-full sm:w-auto">
+        <option v-for="p in boards.products" :key="p.key" :value="p.key">{{ p.name }}</option>
+      </select>
       <select :value="boards.activeId || ''" @change="switchBoard($event.target.value)"
               class="bg-[#2d2f34] border border-line rounded-md px-2 py-1.5 sm:py-1 text-fg w-full sm:w-auto">
-        <option v-for="b in boards.boards" :key="b.id" :value="b.id">{{ b.title }}</option>
+        <option v-for="b in boards.boardsForActiveProduct" :key="b.id" :value="b.id">{{ b.board || b.title }}</option>
       </select>
       <div class="flex gap-2 flex-wrap">
         <button class="btn flex-1 sm:flex-none" @click="$emit('new-board')">New Board</button>

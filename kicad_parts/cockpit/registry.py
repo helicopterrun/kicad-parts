@@ -44,6 +44,9 @@ class BoardEntry:
     title: str
     config_path: str
     root: str
+    product: str
+    board: str
+    product_key: str
     has_pcb: bool
     has_sch: bool
     has_bom: bool
@@ -55,7 +58,7 @@ class BoardEntry:
 class BoardRegistry:
     def __init__(self):
         self._lock = threading.RLock()
-        self._active: str | None = None        # active config_path (canonical)
+        self._active: str | None = None        # active entry key; legacy states stored config_path
         self._added: list[str] = []            # explicitly-added config_paths
         self._entries: dict[str, BoardEntry] = {}   # id -> entry (rebuilt by discover)
         self._load_state()
@@ -103,17 +106,23 @@ class BoardRegistry:
                 cfg = cfgmod.load(Path(cp))
             except (SystemExit, Exception):     # noqa: BLE001 — a bad toml shouldn't 500 the list
                 continue
-            base = kbinit._slug(cfg.root.name) or "board"
-            bid, n = base, 2
-            while bid in used_ids:
-                bid, n = f"{base}-{n}", n + 1
-            used_ids.add(bid)
-            entries.append(BoardEntry(
-                id=bid, title=cfg.root.name, config_path=cp, root=str(cfg.root),
-                has_pcb=bool(cfg.pcb and cfg.pcb.exists()),
-                has_sch=bool(cfg.root_sch and cfg.root_sch.exists()),
-                has_bom=bool(cfg.bom and cfg.bom.exists())))
-        entries.sort(key=lambda e: e.title.lower())
+            product = cfg.product.name if cfg.product else cfg.root.name
+            product_key = kbinit._slug(product) or "product"
+            multi = len(cfg.boards) > 1
+            for b in cfg.boards:
+                base = product_key if not multi else f"{product_key}-{kbinit._slug(b.name) or 'board'}"
+                bid, n = base, 2
+                while bid in used_ids:
+                    bid, n = f"{base}-{n}", n + 1
+                used_ids.add(bid)
+                title = b.name if multi else cfg.root.name
+                entries.append(BoardEntry(
+                    id=bid, title=title, config_path=cp, root=str(cfg.root),
+                    product=product, board=b.name, product_key=f"{cp}::{product_key}",
+                    has_pcb=bool(b.pcb and b.pcb.exists()),
+                    has_sch=bool(b.root_sch and b.root_sch.exists()),
+                    has_bom=bool(b.bom and b.bom.exists())))
+        entries.sort(key=lambda e: (e.product.lower(), e.board.lower()))
         with self._lock:
             self._entries = {e.id: e for e in entries}
         return entries
@@ -135,11 +144,14 @@ class BoardRegistry:
         entries = self.discover()
         if not entries:
             return None
+        by_id = {e.id: e for e in entries}
         by_cp = {e.config_path: e for e in entries}
         with self._lock:
-            active_cp = self._active
-        if active_cp and active_cp in by_cp:
-            return by_cp[active_cp].id
+            active = self._active
+        if active and active in by_id:
+            return active
+        if active and active in by_cp:              # legacy cockpit.json from pre-board selector
+            return by_cp[active].id
         # fall back to the cwd-resolved board (the systemd WorkingDirectory), else the first
         try:
             resolved = cfgmod.resolve_config_path(None)
@@ -158,7 +170,7 @@ class BoardRegistry:
         if not e:
             return None
         with self._lock:
-            self._active = e.config_path
+            self._active = e.id
         self._save_state()
         return e
 

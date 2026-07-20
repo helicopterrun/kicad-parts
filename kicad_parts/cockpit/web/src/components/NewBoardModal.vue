@@ -20,7 +20,7 @@ const invalid = computed(() => {
 
 onMounted(async () => {
   if (!boards.boards.length) await boards.load()
-  form.productId = boards.activeId || boards.boards[0]?.id || ''
+  form.productId = boards.products.find((p) => p.key === boards.activeProductKey)?.firstId || boards.products[0]?.firstId || ''
   try {
     const d = await boards.templates()
     templates.value = d.templates
@@ -56,7 +56,7 @@ async function create() {
           <span class="text-muted text-xs">Product</span>
           <select v-model="form.productId"
                   class="bg-[#2d2f34] border border-line rounded-md px-2 py-1.5 text-fg">
-            <option v-for="p in boards.boards" :key="p.id" :value="p.id">{{ p.title }}</option>
+            <option v-for="p in boards.products" :key="p.key" :value="p.firstId">{{ p.name }}</option>
           </select>
         </label>
         <label class="flex flex-col gap-1">

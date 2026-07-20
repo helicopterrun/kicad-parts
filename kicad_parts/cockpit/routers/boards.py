@@ -148,9 +148,18 @@ def add_board_to_product(bid: str, request: Request, body: dict = Body(...)):
     )
     fsutil.atomic_write_text(cfg_path, text)
 
-    reg.discover()
-    reg.set_active(bid)
-    return {"board": board, "root": str(board_dir), "instantiated": result, "active": bid}
+    new_entry = next(
+        (e for e in reg.entries() if e.config_path == str(cfg_path.resolve()) and e.board == board),
+        None,
+    )
+    if new_entry:
+        reg.set_active(new_entry.id)
+    return {
+        "board": board,
+        "root": str(board_dir),
+        "instantiated": result,
+        "active": new_entry.id if new_entry else bid,
+    }
 
 
 @router.post("/scaffold")
