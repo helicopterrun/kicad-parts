@@ -6,8 +6,11 @@ when the underlying render is unavailable — the preview must never break the d
 """
 from __future__ import annotations
 
+import os
 import re
 import shutil
+from pathlib import Path
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
 
@@ -425,6 +428,46 @@ def bom_cart_csv(bid: str, dist: str = "digikey", boards: int = 1,
 
 
 # ---- datasheets ----
+def _safe_pdf_name(name: str, fallback: str = "datasheet.pdf") -> str:
+    fname = os.path.basename((name or "").strip()) or fallback
+    fname = re.sub(r"[^A-Za-z0-9._-]+", "_", fname).strip("._") or fallback
+    if not fname.lower().endswith(".pdf"):
+        fname += ".pdf"
+    return fname
+
+
+def _clear_datasheet_caches(st: BoardState) -> None:
+    with st.lock:
+        st._ds_meta.clear()
+        st._ds_text.clear()
+        st._parts_cache = None
+        st._parts_sig_val = None
+
+
+def _ingest_datasheet(st: BoardState, pdf: Path, source_url: str = "") -> dict:
+    try:
+        res = dsmod._ingest_one(pdf, st.cfg.root, source_url=source_url, dpi=150, force=True)
+        man = res.get("manifest") or {}
+        return {"ingested": True, "pages": man.get("page_count", 0),
+                "figures": len(man.get("figures") or [])}
+    except Exception as e:  # noqa: BLE001 — upload still succeeds; viewer can parse live later.
+        return {"ingested": False, "ingest_error": str(e)}
+
+
+def _store_datasheet(st: BoardState, name: str, data: bytes, source_url: str = "") -> dict:
+    if not data:
+        raise HTTPException(400, "empty upload")
+    if not data.startswith(b"%PDF"):
+        raise HTTPException(400, "datasheet must be a PDF")
+    dd = st.cfg.root / "Datasheets"
+    dd.mkdir(parents=True, exist_ok=True)
+    dest = dd / _safe_pdf_name(name)
+    dest.write_bytes(data)
+    ingest = _ingest_datasheet(st, dest, source_url)
+    _clear_datasheet_caches(st)
+    return {"ok": True, "name": str(dsmod._rel(dest, st.cfg.root)), "path": str(dest), **ingest}
+
+
 @router.get("/datasheets")
 def datasheets(st: BoardState = Depends(get_state)):
     pdfs = st.datasheet_list()
@@ -456,6 +499,30 @@ def datasheet_png(ds: int = -1, page: int = 1, dpi: int = 150,
 @router.get("/datasheet.pdf")
 def datasheet_pdf(ds: int = -1, st: BoardState = Depends(get_state)):
     return _bytes_or_404(st.datasheet_pdf_bytes(ds), _PDF, "no such datasheet")
+
+
+@router.post("/datasheet/upload")
+async def datasheet_upload(request: Request, name: str = "", st: BoardState = Depends(get_state)):
+    return _store_datasheet(st, name, await request.body())
+
+
+@router.post("/datasheet/import")
+def datasheet_import(body: dict = Body(default={}), st: BoardState = Depends(get_state)):
+    url = str((body or {}).get("url") or "").strip()
+    if not url:
+        raise HTTPException(400, "url is required")
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        raise HTTPException(400, "url must start with http:// or https://")
+    name = _safe_pdf_name((body or {}).get("name") or Path(parsed.path).name or "datasheet.pdf")
+    dest = st.cfg.root / "Datasheets" / name
+    try:
+        dsmod._download(url, dest, st.cfg.root)
+    except Exception as e:  # noqa: BLE001 — private helper already validates PDF content.
+        raise HTTPException(400, f"download failed: {e}")
+    ingest = _ingest_datasheet(st, dest, url)
+    _clear_datasheet_caches(st)
+    return {"ok": True, "name": str(dsmod._rel(dest, st.cfg.root)), "path": str(dest), **ingest}
 
 
 @router.get("/ds-figure.png")

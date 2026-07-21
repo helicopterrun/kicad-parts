@@ -29,5 +29,18 @@ export async function sendJSON(url, method, body) {
   if (!r.ok) throw new Error(j.detail || r.status)
   return j
 }
+export async function sendBody(url, method, body, contentType = '') {
+  const headers = {}
+  if (contentType) headers['Content-Type'] = contentType
+  if (mutationToken) headers['X-Cockpit-Token'] = mutationToken
+  const r = await fetch(url, { method, headers, body })
+  const j = await r.json().catch(() => ({}))
+  if (r.status === 403) {
+    window.dispatchEvent(new CustomEvent('cockpit:auth-required'))
+    throw new AuthError(j.detail || 'mutation token required')
+  }
+  if (!r.ok) throw new Error(j.detail || r.status)
+  return j
+}
 export const boardUrl = (bid, path) => `/api/board/${encodeURIComponent(bid)}/${path}`
 export const libUrl = (path) => `/api/lib/${path}`
