@@ -4,6 +4,8 @@ import { getJSON, sendJSON, boardUrl } from '../../api'
 import { useLive } from '../../stores/live'
 import PartSearch from './PartSearch.vue'
 
+const bomCache = new Map()           // bid -> last loaded/mutated BOM payload
+
 const props = defineProps({ bid: String })
 const live = useLive()
 const nav = inject('nav', null)                 // Datasheet deep-link bus (App provides it)
@@ -30,7 +32,7 @@ async function togglePins(ds) {
   } catch (e) { pins[slug] = { loading: false, error: String(e) } }
 }
 
-const data = ref(null)
+const data = ref(props.bid ? (bomCache.get(props.bid) || null) : null)
 const err = ref('')
 const q = ref('')
 const filter = ref('all')            // all | mismatch | orient | needalts | risk
@@ -50,16 +52,22 @@ function flashEnrich(g, ok, msg) {
   setTimeout(() => { if (enrichFlash[g]?.msg === msg) delete enrichFlash[g] }, ok ? 5000 : 8000)
 }
 
-async function load() {
+function setBomData(next) {
+  data.value = next
+  if (props.bid && next) bomCache.set(props.bid, next)
+}
+async function load({ force = false } = {}) {
   if (!props.bid) return
-  try { data.value = await getJSON(boardUrl(props.bid, 'bom')); err.value = '' }
-  catch (e) { err.value = String(e); data.value = { rows: [], summary: {} } }
+  const cached = bomCache.get(props.bid)
+  if (cached && !force) { data.value = cached; err.value = ''; return }
+  try { setBomData(await getJSON(boardUrl(props.bid, 'bom'))); err.value = '' }
+  catch (e) { err.value = String(e); setBomData({ rows: [], summary: {} }) }
 }
 onMounted(load)
 watch(() => props.bid, load)
-watch(() => live.pcbMtime, load)
-watch(() => live.schMtime, load)
-watch(() => live.partsEpoch, load)   // datasheet ingest/fetch → refresh the datasheet facet
+watch(() => live.pcbMtime, () => load({ force: true }))
+watch(() => live.schMtime, () => load({ force: true }))
+watch(() => live.partsEpoch, () => load({ force: true }))   // datasheet ingest/fetch → refresh the datasheet facet
 
 const toolMenu = ref(false)          // mobile: BOM actions (enrich all / download) menu
 function onToolClick(e) { if (!e.target.closest?.('[data-bommenu]')) toolMenu.value = false }
@@ -126,7 +134,7 @@ async function enrich(r) {
   enriching[r.group] = true; delete enrichFlash[r.group]; err.value = ''
   try {
     const resp = await sendJSON(boardUrl(props.bid, 'bom/enrich'), 'POST', { group: r.group, mpn, lcsc })
-    data.value = { rows: resp.rows, summary: resp.summary }
+    setBomData({ rows: resp.rows, summary: resp.summary })
     const res = resp.result
     if (res?.found) {
       liveData[r.group] = { live: res.live, offers: res.offers }
@@ -152,7 +160,7 @@ async function enrichAll() {
     bulk.current = r.value || r.lcsc || r.group
     try {
       const resp = await sendJSON(boardUrl(props.bid, 'bom/enrich'), 'POST', { group: r.group, lcsc: r.lcsc })
-      data.value = { rows: resp.rows, summary: resp.summary }
+      setBomData({ rows: resp.rows, summary: resp.summary })
       const res = resp.result
       if (res?.found) { if (res.live) liveData[r.group] = { live: res.live, offers: res.offers } }
       else bulk.notFound++
@@ -173,7 +181,7 @@ async function applySupplier(supplier) {
     if (supplierRun.cancel) break
     try {
       const resp = await sendJSON(boardUrl(props.bid, 'bom/apply-supplier'), 'POST', { group: r.group, supplier })
-      data.value = { rows: resp.rows, summary: resp.summary }   // reflects each swap live
+      setBomData({ rows: resp.rows, summary: resp.summary })   // reflects each swap live
       const act = resp.result?.action
       if (act === 'reorder') supplierRun.reorder++
       else if (act === 'promote') supplierRun.promote++
@@ -216,7 +224,7 @@ async function assignPrimary(mpn, lcsc) {
   queue.busy = true; err.value = ''
   try {
     const resp = await sendJSON(boardUrl(props.bid, 'bom/enrich'), 'POST', { group: r.group, mpn, lcsc: lcsc || '' })
-    data.value = { rows: resp.rows, summary: resp.summary }
+    setBomData({ rows: resp.rows, summary: resp.summary })
     queueNext()
   } catch (e) { err.value = String(e) } finally { queue.busy = false }
 }
@@ -276,7 +284,7 @@ const valueKind = (r) => _KIND[r.type] || ''
 // ── alternates editing (persists to .cockpit/bom_alternates.json) ──
 async function saveAlts(r, list) {
   busy.value = true
-  try { data.value = await sendJSON(boardUrl(props.bid, 'bom/alternates'), 'PUT', { group: r.group, alternates: list }) }
+  try { setBomData(await sendJSON(boardUrl(props.bid, 'bom/alternates'), 'PUT', { group: r.group, alternates: list })) }
   catch (e) { err.value = String(e) }
   finally { busy.value = false }
 }
@@ -350,7 +358,7 @@ async function promote(r, mpn, lcsc = '') {
   busy.value = true; err.value = ''
   try {
     const resp = await sendJSON(boardUrl(props.bid, 'bom/promote'), 'POST', { group: r.group, mpn, lcsc })
-    data.value = { rows: resp.rows, summary: resp.summary }
+    setBomData({ rows: resp.rows, summary: resp.summary })
     if (resp.result?.found) { liveData[r.group] = { live: resp.result.live, offers: resp.result.offers }; enrichDraft[r.group] = resp.result.resolved_mpn || mpn }
     else err.value = resp.result?.reason || `could not source ${mpn}`
   } catch (e) { err.value = String(e) } finally { busy.value = false }
