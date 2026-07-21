@@ -1,12 +1,36 @@
 <script setup>
 import { ref } from 'vue'
 import { useAuth } from '../stores/auth'
+import { sendJSON } from '../api'
 
+const props = defineProps({ board: Object, section: String, tab: String })
 const auth = useAuth()
 const candidate = ref('')
+const requesting = ref(false)
+const requested = ref(false)
+const requestError = ref('')
 
 async function submit() {
   if (await auth.save(candidate.value)) candidate.value = ''
+}
+
+async function requestToken() {
+  requesting.value = true; requested.value = false; requestError.value = ''
+  try {
+    await sendJSON('/api/feedback', 'POST', {
+      kind: 'feature',
+      title: 'Token request',
+      details: 'A cockpit user requested the mutation token. Share it out-of-band with this user if they should be allowed to make changes.',
+      board: props.board?.title || props.board?.board || '',
+      tab: props.tab || '',
+      context: props.section || '',
+      url: window.location.href,
+      user_agent: navigator.userAgent,
+    })
+    requested.value = true
+  } catch (e) {
+    requestError.value = e.message || 'request failed'
+  } finally { requesting.value = false }
 }
 </script>
 
@@ -31,6 +55,13 @@ async function submit() {
           </button>
         </form>
         <p v-if="auth.error" class="text-warn text-xs m-0">{{ auth.error }}</p>
+        <div class="border-t border-line pt-3 flex gap-2 items-center flex-wrap">
+          <button class="btn" :disabled="requesting || requested" @click="requestToken">
+            {{ requesting ? 'requesting…' : (requested ? 'Request sent' : 'Request token') }}
+          </button>
+          <span class="text-muted text-xs">Asks the operator to share the token with you.</span>
+        </div>
+        <p v-if="requestError" class="text-warn text-xs m-0">{{ requestError }}</p>
       </div>
     </div>
   </div>

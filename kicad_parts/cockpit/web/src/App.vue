@@ -39,6 +39,7 @@ const drawerOpen = ref(false)  // mobile nav drawer (holds board picker + git + 
 const boards = useBoards()
 const audit = useAudit()
 const live = useLive()
+const auth = useAuth()
 
 const TABS = [
   { key: 'overview', label: 'Overview', comp: OverviewView },
@@ -82,7 +83,7 @@ watch(() => live.pcbMtime, () => { if (boards.activeId) audit.load(boards.active
 watch(tab, () => { drawerOpen.value = false })   // navigating (incl. the audit chip) closes the drawer
 
 onMounted(async () => {
-  useAuth().listen()
+  auth.listen()
   try { await boards.load() } catch (e) { console.error(e) }
   onActive(boards.activeId)
 })
@@ -128,6 +129,9 @@ onMounted(async () => {
       <button class="btn !py-1 !px-2.5 text-xs" title="Report a bug or request a feature" @click="showReport = true">
         Report
       </button>
+      <button class="btn !py-1 !px-2.5 text-xs" title="Enter or request the mutation token" @click="auth.open">
+        Token
+      </button>
     </header>
 
     <!-- BOARD section -->
@@ -161,6 +165,6 @@ onMounted(async () => {
     <NewProductModal v-if="showNewProduct" @close="showNewProduct = false" />
     <AddGithubProductModal v-if="showAddGithub" @close="showAddGithub = false" />
     <ReportIssueModal v-if="showReport" :board="boards.active" :section="section" :tab="tab" @close="showReport = false" />
-    <TokenPrompt />
+    <TokenPrompt :board="boards.active" :section="section" :tab="tab" />
   </div>
 </template>
