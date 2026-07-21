@@ -17,6 +17,7 @@ import copy
 import csv
 import io
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -125,6 +126,64 @@ def summarize(rows: list[dict]) -> dict:
     """Sourcing-coverage counts for the header (over overlaid rows)."""
     sourced = sum(1 for r in rows if (r.get("sourcing") or {}).get("mpn"))
     return {"sourced_lines": sourced, "unsourced_lines": len(rows) - sourced}
+
+
+_REF_ALWAYS_NONASSEMBLY = re.compile(r"^(?:FID|TP)\d", re.IGNORECASE)
+_REF_TEXT_NONASSEMBLY = re.compile(r"^(?:H|MH|JP|SJ)\d", re.IGNORECASE)
+_TEXT_NONASSEMBLY = re.compile(
+    r"(?:fiducial|mounting[-_ ]?hole|test[-_ ]?point|solder[-_ ]?(?:jumper|bridge))",
+    re.IGNORECASE,
+)
+
+
+def _row_text(row: dict) -> str:
+    return " ".join(str(row.get(k) or "") for k in ("value", "footprint", "group", "type"))
+
+
+def _designator_refs(row: dict) -> list[str]:
+    refs = []
+    for d in row.get("designators") or []:
+        if isinstance(d, dict) and d.get("ref"):
+            refs.append(str(d["ref"]).strip())
+        elif d:
+            refs.append(str(d).strip())
+    return [r for r in refs if r]
+
+
+def is_nonassembly_row(row: dict) -> bool:
+    """True when a CAD BOM row is only board hardware/fab aids, not an assembled part."""
+    text = _row_text(row)
+    refs = _designator_refs(row)
+    text_match = bool(_TEXT_NONASSEMBLY.search(text))
+
+    if not refs:
+        return text_match
+
+    def nonassembly_ref(ref: str) -> bool:
+        return bool(_REF_ALWAYS_NONASSEMBLY.match(ref) or
+                    (text_match and _REF_TEXT_NONASSEMBLY.match(ref)))
+
+    return all(nonassembly_ref(ref) for ref in refs)
+
+
+def filter_nonassembly(rows: list[dict]) -> list[dict]:
+    """Drop fiducials, mounting holes, solder jumpers, and test points from BOM output."""
+    return [r for r in rows if not is_nonassembly_row(r)]
+
+
+def assembly_summary(rows: list[dict], base: dict | None = None) -> dict:
+    """Assembly counts after cockpit-level row filtering, preserving source availability flags."""
+    base = base or {}
+    summary = {k: base[k] for k in ("has_sch", "has_pcb", "has_bom") if k in base}
+    summary.update({
+        "parts": sum(int(r.get("qty") or len(_designator_refs(r)) or 0) for r in rows),
+        "lines": len(rows),
+        "value_mismatches": sum(1 for r in rows if r.get("value_check") == "mismatch"),
+        "sch_pcb_mismatches": sum(1 for r in rows if r.get("sch_pcb_mismatch")),
+        "orientation_sensitive": sum(1 for r in rows if r.get("orientation_sensitive")),
+        "lines_missing_alternates": sum(1 for r in rows if not r.get("alternates")),
+    })
+    return summary
 
 
 # ── sourcing risk (lifecycle · single-source), from committed data only ───────

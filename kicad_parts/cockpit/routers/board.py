@@ -234,7 +234,7 @@ def _bom_with_sourcing(st: BoardState) -> dict:
     the datasheet facet joined on LCSC#/MPN from the Parts overview, so every line carries
     assembly + sourcing + datasheet together."""
     data = st.bom()
-    rows = bomsourcing.overlay(data["rows"], st.cfg.root)
+    rows = bomsourcing.filter_nonassembly(bomsourcing.overlay(data["rows"], st.cfg.root))
     parts = st.parts()["parts"]
     by_lcsc = {p["lcsc"]: p for p in parts if p.get("lcsc")}
     by_mpn = {p["part"]: p for p in parts if p.get("part")}
@@ -250,7 +250,7 @@ def _bom_with_sourcing(st: BoardState) -> dict:
         r["basic"] = jlcbasic.is_basic(mpn, s.get("lcsc") or r.get("lcsc") or "")
     risk = bomsourcing.attach_risk(rows)          # annotates rows + returns counts
     cost = bomsourcing.attach_cost(rows)          # cache-only last-known prices (no network)
-    summary = {**data["summary"], **bomsourcing.summarize(rows),
+    summary = {**bomsourcing.assembly_summary(rows, data["summary"]), **bomsourcing.summarize(rows),
                "with_datasheet": with_ds, "without_datasheet": len(rows) - with_ds,
                "risk": risk, "cost": cost}
     return {"rows": rows, "summary": summary}
