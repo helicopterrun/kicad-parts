@@ -11,7 +11,7 @@ import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.responses import JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -30,6 +30,27 @@ _TOKEN_EXEMPT = {"/api/feedback"}
 STATIC_DIR = Path(__file__).parent / "static"
 
 
+class MutationGuardMiddleware:
+    def __init__(self, app, token: str):
+        self.app = app
+        self.token = token
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            method = scope.get("method", "")
+            path = scope.get("path", "")
+            clean_path = path.rstrip("/") or path
+            if path.startswith("/api/") and method in _MUTATING and clean_path not in _TOKEN_EXEMPT:
+                headers = {k.lower(): v for k, v in scope.get("headers", [])}
+                sent = headers.get(b"x-cockpit-token", b"").decode()
+                if not (sent and secrets.compare_digest(sent, self.token)):
+                    response = JSONResponse(status_code=403,
+                                            content={"detail": "invalid or missing mutation token"})
+                    await response(scope, receive, send)
+                    return
+        await self.app(scope, receive, send)
+
+
 def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -46,20 +67,10 @@ def create_app() -> FastAPI:
     app.state.stage_runner = StageRunner()
     app.state.release_checker = ReleaseChecker()
 
-    @app.middleware("http")
-    async def _mutation_guard(request: Request, call_next):
-        # Writes need the operator secret; reads stay open. The cockpit is reachable through
-        # a public tunnel, so client IP / X-Forwarded-For prove nothing — never exempted.
-        # Feedback is intentionally token-exempt so any user can submit reports.
-        path = request.url.path.rstrip("/") or request.url.path
-        if (request.url.path.startswith("/api/")
-                and request.method in _MUTATING
-                and path not in _TOKEN_EXEMPT):
-            sent = request.headers.get("X-Cockpit-Token", "")
-            if not (sent and secrets.compare_digest(sent, app.state.mutation_token)):
-                return JSONResponse(status_code=403,
-                                    content={"detail": "invalid or missing mutation token"})
-        return await call_next(request)
+    # Writes need the operator secret; reads stay open. The cockpit is reachable through
+    # a public tunnel, so client IP / X-Forwarded-For prove nothing — never exempted.
+    # Feedback is intentionally token-exempt so any user can submit reports.
+    app.add_middleware(MutationGuardMiddleware, token=app.state.mutation_token)
 
     @app.get("/api/auth/check")
     def _auth_required():
