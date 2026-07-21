@@ -3,6 +3,7 @@ import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, inject } fr
 import { getJSON, sendJSON, boardUrl } from '../../api'
 import { useLive } from '../../stores/live'
 import PartSearch from './PartSearch.vue'
+import DatasheetImportInline from './DatasheetImportInline.vue'
 
 const bomCache = new Map()           // bid -> last loaded/mutated BOM payload
 
@@ -21,6 +22,7 @@ function figUrl(slug, path) {
 function pageThumb(ds) { return boardUrl(props.bid, `datasheet.png?ds=${ds.dsidx}&page=${ds.sections.pinout}`) }
 function pinoutPage(ds) { return ds.pinouts?.[0]?.page || ds.sections?.pinout || 1 }
 function openDS(ds, page) { if (ds?.dsidx != null && nav) nav.openDatasheet(ds.dsidx, page || 1) }
+async function importedDatasheet() { await load({ force: true }) }
 async function togglePins(ds) {
   const slug = ds.slug
   if (pins[slug]) { delete pins[slug]; return }
@@ -687,8 +689,9 @@ const promoteRow = (r, mpn) => promote(r, mpn, (r.alternates.find((a) => a.mpn =
                   </div>
                 </div>
                 <div v-else class="mb-4 text-muted text-[11px] border border-dashed border-line rounded-md p-2">
-                  No local datasheet ·
-                  <code class="bg-[#11141a] px-1 rounded text-[#cfe0e5]">kb datasheet fetch {{ r.sourcing?.mpn || r.mpn || r.value }}</code>
+                  No local datasheet
+                  <DatasheetImportInline :bid="bid" :name="r.sourcing?.mpn || r.mpn || r.value || 'datasheet'"
+                                         compact @imported="importedDatasheet" />
                 </div>
 
                 <div class="bom-2col grid gap-4" style="grid-template-columns: 1fr 1fr">

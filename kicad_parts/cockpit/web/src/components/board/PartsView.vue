@@ -3,6 +3,7 @@ import { ref, reactive, computed, watch, inject, onMounted } from 'vue'
 import { getJSON, boardUrl } from '../../api'
 import { useLive } from '../../stores/live'
 import PartSearch from './PartSearch.vue'
+import DatasheetImportInline from './DatasheetImportInline.vue'
 
 const props = defineProps({ bid: String })
 const live = useLive()
@@ -47,6 +48,7 @@ function pageThumb(ds) {
 }
 function pinoutPage(ds) { return ds.pinouts?.[0]?.page || ds.sections?.pinout || 1 }
 function openDS(ds, page) { if (ds.dsidx != null && nav) nav.openDatasheet(ds.dsidx, page || 1) }
+async function imported() { await load() }
 async function togglePins(p) {
   const slug = p.datasheet.slug
   if (pins[slug]) { delete pins[slug]; return }
@@ -157,7 +159,8 @@ onMounted(load)
           </div>
         </template>
         <div v-else class="text-muted text-xs mt-1">
-          no local datasheet · <code class="bg-[#11141a] px-1 rounded text-[#cfe0e5]">kb datasheet fetch {{ p.part }}</code>
+          no local datasheet
+          <DatasheetImportInline :bid="bid" :name="p.part || p.value || 'datasheet'" compact @imported="imported" />
         </div>
       </div>
       <div v-if="!shown.length" class="text-muted p-8 text-center col-span-full">no parts match</div>
