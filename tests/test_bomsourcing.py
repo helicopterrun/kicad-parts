@@ -48,6 +48,48 @@ def test_overlay_attaches_sourcing_without_mutating_input(tmp_path):
     assert bomsourcing.summarize(out) == {"sourced_lines": 1, "unsourced_lines": 0}
 
 
+def test_filter_nonassembly_drops_board_primitives():
+    rows = [
+        {"group": "fid", "value": "Fiducial", "footprint": "Fiducial_1mm", "qty": 3,
+         "designators": [{"ref": "FID1"}, {"ref": "FID2"}, {"ref": "FID3"}]},
+        {"group": "hole", "value": "MountingHole", "footprint": "MountingHole_3.2mm", "qty": 4,
+         "designators": [{"ref": "H1"}, {"ref": "H2"}, {"ref": "MH1"}, {"ref": "MH2"}]},
+        {"group": "jumper", "value": "SolderJumper_2_Open", "footprint": "SolderJumper-2_P1.3mm", "qty": 2,
+         "designators": [{"ref": "JP1"}, {"ref": "SJ1"}]},
+        {"group": "tp", "value": "TestPoint", "footprint": "TestPoint_Pad_D1.0mm", "qty": 2,
+         "designators": [{"ref": "TP1"}, {"ref": "TP2"}]},
+        {"group": "real", "value": "10k", "footprint": "R_0402", "qty": 2,
+         "designators": [{"ref": "R1"}, {"ref": "R2"}]},
+    ]
+    assert [r["group"] for r in bomsourcing.filter_nonassembly(rows)] == ["real"]
+
+
+def test_filter_nonassembly_keeps_ambiguous_refs_without_nonassembly_text():
+    rows = [
+        {"group": "header", "value": "Conn_01x02", "footprint": "PinHeader_1x02", "qty": 1,
+         "designators": [{"ref": "JP1"}]},
+        {"group": "hardware", "value": "Screw terminal", "footprint": "TerminalBlock", "qty": 1,
+         "designators": [{"ref": "H1"}]},
+    ]
+    assert bomsourcing.filter_nonassembly(rows) == rows
+
+
+def test_assembly_summary_recounts_filtered_rows():
+    rows = [
+        {"qty": 2, "value_check": "match", "sch_pcb_mismatch": False,
+         "orientation_sensitive": False, "alternates": [{"mpn": "ALT"}],
+         "designators": [{"ref": "R1"}, {"ref": "R2"}]},
+        {"qty": 1, "value_check": "mismatch", "sch_pcb_mismatch": True,
+         "orientation_sensitive": True, "alternates": [],
+         "designators": [{"ref": "U1"}]},
+    ]
+    assert bomsourcing.assembly_summary(rows, {"has_sch": True, "has_pcb": False, "has_bom": True}) == {
+        "has_sch": True, "has_pcb": False, "has_bom": True,
+        "parts": 3, "lines": 2, "value_mismatches": 1, "sch_pcb_mismatches": 1,
+        "orientation_sensitive": 1, "lines_missing_alternates": 1,
+    }
+
+
 def test_export_csv_merges_cad_and_sourcing(tmp_path):
     bomsourcing.set_line(tmp_path, GROUP, {"mpn": "AP2112K-3.3TRG1", "manufacturer": "Diodes",
                                            "preferred_distributor": "DigiKey",
