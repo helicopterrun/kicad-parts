@@ -7,14 +7,44 @@ FastAPI/httpx stay optional dependencies.
 """
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 pytest.importorskip("fastapi")
-pytest.importorskip("httpx")
-
-from fastapi.testclient import TestClient  # noqa: E402
+httpx = pytest.importorskip("httpx")
 
 TOKEN = "test-secret-token"
+
+
+class Client:
+    """Tiny sync wrapper around httpx's async ASGI transport.
+
+    Starlette's sync TestClient can deadlock in this environment because sync FastAPI
+    handlers cross AnyIO's worker-thread bridge. Wrapping each ASGI request in wait_for()
+    gives the event loop a timer wakeup and prevents a stuck test process.
+    """
+
+    def __init__(self, app, timeout: float = 5.0):
+        self.app = app
+        self.timeout = timeout
+
+    def request(self, method: str, url: str, **kwargs):
+        async def run():
+            transport = httpx.ASGITransport(app=self.app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as c:
+                return await asyncio.wait_for(c.request(method, url, **kwargs), self.timeout)
+
+        return asyncio.run(run())
+
+    def get(self, url: str, **kwargs):
+        return self.request("GET", url, **kwargs)
+
+    def post(self, url: str, **kwargs):
+        return self.request("POST", url, **kwargs)
+
+    def delete(self, url: str, **kwargs):
+        return self.request("DELETE", url, **kwargs)
 
 
 @pytest.fixture()
@@ -30,8 +60,13 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("KICAD_PARTS_ROOT", str(tmp_path / "parts-root"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
     monkeypatch.setenv("KICAD_COCKPIT_TOKEN", TOKEN)
+
+    async def inline_threadpool(func, *args, **kwargs):
+        return func(*args, **kwargs)
+
+    monkeypatch.setattr("fastapi.routing.run_in_threadpool", inline_threadpool)
     from kicad_parts.cockpit.app import create_app
-    return TestClient(create_app())
+    return Client(create_app())
 
 
 def _bid(client):

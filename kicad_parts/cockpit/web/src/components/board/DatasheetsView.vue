@@ -1,6 +1,6 @@
 <script setup>
-import { ref, reactive, computed, watch, inject, onMounted } from 'vue'
-import { getJSON, boardUrl } from '../../api'
+import { ref, computed, watch, inject, onMounted } from 'vue'
+import { getJSON, sendJSON, sendBody, boardUrl } from '../../api'
 
 const props = defineProps({ bid: String })
 const nav = inject('nav', null)
@@ -15,6 +15,12 @@ const tocOpen = ref(false)
 const hits = ref(null)
 const q = ref('')
 const msg = ref('')
+const dsFile = ref(null)
+const url = ref('')
+const saveAs = ref('')
+const importing = ref(false)
+const importMsg = ref('')
+const dragOver = ref(false)
 
 const SECKW = {
   pinout: ['pinout', 'pin configuration', 'pin description', 'pin assignment', 'pin definition'],
@@ -27,13 +33,16 @@ const SECLABEL = { 'abs-max': 'Abs-max', 'typical-app': 'Typical app', layout: '
 const imgSrc = computed(() => idx.value < 0 ? '' : boardUrl(props.bid, `datasheet.png?ds=${idx.value}&page=${page.value}`))
 const pdfUrl = computed(() => boardUrl(props.bid, `datasheet.pdf?ds=${idx.value}`))
 
-async function loadList() {
+async function loadList(selectName = '') {
   try {
     const d = await getJSON(boardUrl(props.bid, 'datasheets'))
     items.value = d.items; poppler.value = d.poppler
     if (!d.poppler) { msg.value = 'datasheet rendering needs poppler (pdftoppm)'; return }
     if (!d.items.length) { msg.value = 'no datasheets in the repo'; return }
+    const pick = selectName ? d.items.find((it) => it.name === selectName || it.name.endsWith('/' + selectName)) : null
+    if (pick) { await load(pick.i); return }
     if (idx.value < 0) await load(d.items[0].i)
+    else if (!d.items.some((it) => it.i === idx.value)) await load(d.items[0].i)
   } catch { msg.value = 'error loading datasheets' }
 }
 async function load(i) {
@@ -68,6 +77,51 @@ async function doSearch() {
   try { hits.value = (await getJSON(boardUrl(props.bid, `datasheet/search?ds=${idx.value}&q=${encodeURIComponent(q.value.trim())}`))).pages || [] }
   catch { hits.value = [] }
   if (Array.isArray(hits.value) && hits.value.length) jump(hits.value[0])
+}
+
+function importResultText(j) {
+  if (j.ingested) return `saved ${j.name} · indexed ${j.pages || 0}p`
+  return `saved ${j.name}${j.ingest_error ? ' · index later: ' + j.ingest_error : ''}`
+}
+
+async function uploadFile(file) {
+  if (!file || importing.value) return
+  if (!file.name.toLowerCase().endsWith('.pdf')) { importMsg.value = 'select a PDF'; return }
+  importing.value = true; importMsg.value = 'uploading…'
+  try {
+    const j = await sendBody(boardUrl(props.bid, `datasheet/upload?name=${encodeURIComponent(file.name)}`),
+      'POST', file, file.type || 'application/pdf')
+    importMsg.value = importResultText(j)
+    await loadList(j.name)
+  } catch (e) {
+    importMsg.value = e.message || 'upload failed'
+  } finally {
+    importing.value = false
+    if (dsFile.value) dsFile.value.value = ''
+  }
+}
+
+async function importUrl() {
+  const u = url.value.trim()
+  if (!u || importing.value) return
+  importing.value = true; importMsg.value = 'pulling…'
+  try {
+    const j = await sendJSON(boardUrl(props.bid, 'datasheet/import'), 'POST',
+      { url: u, name: saveAs.value.trim() })
+    importMsg.value = importResultText(j)
+    url.value = ''; saveAs.value = ''
+    await loadList(j.name)
+  } catch (e) {
+    importMsg.value = e.message || 'import failed'
+  } finally {
+    importing.value = false
+  }
+}
+
+function onDrop(e) {
+  dragOver.value = false
+  const file = [...(e.dataTransfer?.files || [])].find((f) => f.name.toLowerCase().endsWith('.pdf'))
+  uploadFile(file)
 }
 
 watch(() => props.bid, () => { idx.value = -1; loadList() })
@@ -118,6 +172,20 @@ onMounted(async () => {
         <span v-else-if="hits === 'searching'">searching…</span>
       </span>
       <a class="btn" :href="pdfUrl" target="_blank" rel="noopener">Open ↗</a>
+    </div>
+
+    <div class="flex gap-2 items-center flex-wrap px-3 py-2 bg-panel border-b border-line"
+         :class="dragOver ? 'outline outline-2 outline-info outline-offset-[-3px]' : ''"
+         @dragover.prevent="dragOver = true" @dragleave="dragOver = false" @drop.prevent="onDrop">
+      <input ref="dsFile" type="file" accept="application/pdf" class="hidden" @change="uploadFile($event.target.files?.[0])" />
+      <button class="btn" :disabled="importing" @click="dsFile?.click()">Upload PDF</button>
+      <span class="text-muted text-xs">or drop PDF here</span>
+      <input v-model="url" type="url" placeholder="https://… datasheet PDF"
+             class="bg-[#2d2f34] border border-line rounded-md px-2.5 py-1.5 min-w-[220px] flex-1" />
+      <input v-model="saveAs" placeholder="filename.pdf"
+             class="bg-[#2d2f34] border border-line rounded-md px-2.5 py-1.5 w-[150px]" />
+      <button class="btn" :disabled="importing || !url.trim()" @click="importUrl">Pull URL</button>
+      <span v-if="importMsg" class="text-xs" :class="/failed|select|required|invalid|download/i.test(importMsg) ? 'text-warn' : 'text-muted'">{{ importMsg }}</span>
     </div>
 
     <div v-if="pinoutChips.length || secChips.length" class="flex flex-wrap gap-1.5 items-center px-3 py-1.5 bg-head border-b border-line">
