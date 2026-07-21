@@ -21,13 +21,16 @@ async function load() {
   catch { data.value = { parts: [], coverage: { total: 0, with_ds: 0, missing: [] } } }
 }
 const cov = computed(() => data.value?.coverage || { total: 0, with_ds: 0, missing: [] })
+function usedOnBoard(p) {
+  return (p.qty || 0) > 0 || (p.refs || []).length > 0
+}
 const shown = computed(() => {
   const s = q.value.trim().toLowerCase()
   return (data.value?.parts || []).filter((p) => {
     if (missOnly.value && p.datasheet) return false
-    if (s && !`${p.part} ${p.value || ''} ${p.lcsc || ''} ${p.description || ''} ${(p.refs || []).join(' ')}`.toLowerCase().includes(s)) return false
+    if (s && !`${p.part} ${p.value || ''} ${p.lcsc || ''} ${p.description || ''} ${p.qty || ''} ${(p.refs || []).join(' ')}`.toLowerCase().includes(s)) return false
     return true
-  })
+  }).slice().sort((a, b) => Number(usedOnBoard(b)) - Number(usedOnBoard(a)) || (a.part || '').localeCompare(b.part || ''))
 })
 function figUrl(slug, path) {
   return boardUrl(props.bid, `ds-figure.png?slug=${encodeURIComponent(slug)}&path=${encodeURIComponent(path)}`)
@@ -68,6 +71,7 @@ onMounted(load)
     <div class="flex items-center gap-3 flex-wrap px-3.5 py-2 bg-head border-b border-line">
       <span class="text-muted">Parts</span>
       <span class="text-xs"><b class="text-fg">{{ cov.total }}</b> parts ·
+        <b class="text-fg">{{ shown.filter(usedOnBoard).length }}</b> on board ·
         <b class="text-ok">{{ cov.with_ds }}</b> with datasheet ·
         <b class="text-err">{{ cov.missing.length }}</b> missing</span>
       <span class="flex-1"></span>
@@ -91,13 +95,19 @@ onMounted(load)
                class="w-9 h-9 shrink-0 object-contain bg-white rounded border border-line" />
           <span class="font-bold text-sm">{{ p.part }}</span>
           <span v-if="p.value" class="text-muted">{{ p.value }}</span>
-          <span v-if="p.qty" class="text-muted text-xs whitespace-nowrap" title="quantity on board">×{{ p.qty }}</span>
           <span class="flex-1"></span>
           <span class="text-[10px] uppercase tracking-wide text-info bg-[#1e2a38] rounded-full px-1.5">{{ p.source }}</span>
         </div>
         <div v-if="p.description" class="text-muted text-xs mb-1 break-words" :title="p.description">{{ p.description }}</div>
-        <div v-if="p.refs?.length" class="text-muted text-xs font-mono break-words" title="reference designators">
-          {{ p.refs.join(', ') }}
+        <div class="my-1.5 rounded-md border border-line bg-[#11141a] px-2 py-1.5 text-xs">
+          <div class="flex items-baseline gap-2 flex-wrap">
+            <span class="text-muted uppercase tracking-wide text-[10px]">Usage</span>
+            <span v-if="usedOnBoard(p)" class="font-semibold text-fg">Qty {{ p.qty || p.refs.length }}</span>
+            <span v-else class="text-muted">not in board BOM</span>
+          </div>
+          <div v-if="p.refs?.length" class="mt-1 text-muted font-mono break-words" title="reference designators">
+            {{ p.refs.join(', ') }}
+          </div>
         </div>
         <div v-if="p.lcsc && p.lcsc !== p.part" class="text-muted text-xs">LCSC {{ p.lcsc }}</div>
 
