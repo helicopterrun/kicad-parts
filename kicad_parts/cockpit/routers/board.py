@@ -465,14 +465,14 @@ def _store_datasheet(st: BoardState, name: str, data: bytes, source_url: str = "
     dest.write_bytes(data)
     ingest = _ingest_datasheet(st, dest, source_url)
     _clear_datasheet_caches(st)
-    return {"ok": True, "name": str(dsmod._rel(dest, st.cfg.root)), "path": str(dest), **ingest}
+    return {"ok": True, "name": dsmod._rel(dest, st.cfg.root).as_posix(), "path": str(dest), **ingest}
 
 
 @router.get("/datasheets")
 def datasheets(st: BoardState = Depends(get_state)):
     pdfs = st.datasheet_list()
     return {"poppler": bool(shutil.which("pdftoppm")),
-            "items": [{"i": i, "name": str(dsmod._rel(p, st.cfg.root)),
+            "items": [{"i": i, "name": dsmod._rel(p, st.cfg.root).as_posix(),
                        "slug": dsmod._slug(p)}     # review findings cite by slug
                       for i, p in enumerate(pdfs)]}
 
@@ -522,7 +522,7 @@ def datasheet_import(body: dict = Body(default={}), st: BoardState = Depends(get
         raise HTTPException(400, f"download failed: {e}")
     ingest = _ingest_datasheet(st, dest, url)
     _clear_datasheet_caches(st)
-    return {"ok": True, "name": str(dsmod._rel(dest, st.cfg.root)), "path": str(dest), **ingest}
+    return {"ok": True, "name": dsmod._rel(dest, st.cfg.root).as_posix(), "path": str(dest), **ingest}
 
 
 @router.get("/ds-figure.png")

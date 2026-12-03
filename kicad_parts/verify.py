@@ -17,11 +17,12 @@ from pathlib import Path
 def _temp_xdg():
     """Point XDG_CONFIG_HOME at a temp dir with empty global lib-tables, then restore."""
     old = os.environ.get("XDG_CONFIG_HOME")
+    old_kc = os.environ.pop("KICAD_CONFIG_HOME", None)  # would bypass the sandbox
     d = tempfile.mkdtemp(prefix="kpverify-xdg-")
     cfg = Path(d) / "kicad" / "10.99"
     cfg.mkdir(parents=True)
-    (cfg / "sym-lib-table").write_text("")
-    (cfg / "fp-lib-table").write_text("")
+    (cfg / "sym-lib-table").write_text("", encoding="utf-8")
+    (cfg / "fp-lib-table").write_text("", encoding="utf-8")
     os.environ["XDG_CONFIG_HOME"] = d
     try:
         yield
@@ -30,6 +31,8 @@ def _temp_xdg():
             os.environ.pop("XDG_CONFIG_HOME", None)
         else:
             os.environ["XDG_CONFIG_HOME"] = old
+        if old_kc is not None:
+            os.environ["KICAD_CONFIG_HOME"] = old_kc
         shutil.rmtree(d, ignore_errors=True)
 
 
@@ -101,7 +104,7 @@ def _run(root: Path) -> list[tuple[bool, str, str]]:
         if src.exists():
             shutil.copyfile(src, proj / "approved_parts.csv")
         else:
-            (proj / "approved_parts.csv").write_text(",".join(catalog.APPROVED_COLS) + "\n")
+            (proj / "approved_parts.csv").write_text(",".join(catalog.APPROVED_COLS) + "\n", encoding="utf-8")
         refused, _ = catalog.sync_to_project("VERIFY-001", proj)
         assert not refused, "sync must be refused before the Library stage"
         ok, missing = catalog.promote("VERIFY-001")
