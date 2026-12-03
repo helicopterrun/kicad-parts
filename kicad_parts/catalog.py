@@ -285,8 +285,10 @@ def _run_lookup(args) -> int:
     for k in ("id", "mpn", "stage", "lib_id", "fp_id", "value", "package", "datasheet"):
         print(f"{k+':':<10}{r.get(k,'')}")
     if r.get("lib_id") and r.get("fp_id"):
+        from . import preview
+        ref = (preview.symbol_reference(r["lib_id"]) or "U") + "?"
         print("\nblock-spec component:")
-        print(f'  {{"ref": "U?", "lib_id": "{r["lib_id"]}", '
+        print(f'  {{"ref": "{ref}", "lib_id": "{r["lib_id"]}", '
               f'"value": "{r.get("value","")}", "mpn": "{r.get("mpn","")}", '
               f'"footprint": "{r["fp_id"]}"}}')
     return 0

@@ -147,6 +147,8 @@ def main(argv=None) -> int:
     if not getattr(args, "func", None):
         parser.print_help()
         return 0
+    from kicad_bench.core import cli as _kcli
+    _kcli.ensure_on_path()   # find KiCad's kicad-cli even when it isn't on PATH
     return args.func(args)
 
 
