@@ -148,7 +148,9 @@ def main(argv=None) -> int:
         parser.print_help()
         return 0
     from kicad_bench.core import cli as _kcli
-    _kcli.ensure_on_path()   # find KiCad's kicad-cli even when it isn't on PATH
+    # Find KiCad's kicad-cli even when it isn't on PATH. getattr: an older kicad-bench
+    # (updated separately) doesn't have it yet, and kp must still start.
+    getattr(_kcli, "ensure_on_path", lambda: None)()
     return args.func(args)
 
 
