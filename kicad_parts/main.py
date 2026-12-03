@@ -147,6 +147,10 @@ def main(argv=None) -> int:
     if not getattr(args, "func", None):
         parser.print_help()
         return 0
+    from kicad_bench.core import cli as _kcli
+    # Find KiCad's kicad-cli even when it isn't on PATH. getattr: an older kicad-bench
+    # (updated separately) doesn't have it yet, and kp must still start.
+    getattr(_kcli, "ensure_on_path", lambda: None)()
     return args.func(args)
 
 

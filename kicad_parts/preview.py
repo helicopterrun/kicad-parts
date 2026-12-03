@@ -140,6 +140,33 @@ def symbol_pin_count(lib_id: str) -> int | None:
     return None if pins is None else len(pins)
 
 
+_REF_RE = re.compile(r'\(property\s+"Reference"\s+"([^"]*)"')
+
+
+def symbol_reference(lib_id: str) -> str | None:
+    """The symbol's reference prefix ("R", "C", "U", "J" ...), following `extends`.
+    None if the symbol can't be resolved."""
+    try:
+        sym_file, name = resolve_symbol(lib_id)
+    except PreviewError:
+        return None
+    if not sym_file.exists():
+        return None
+    blocks = _block_map(sym_file.read_text(encoding="utf-8", errors="ignore"))
+    cur, seen = name, set()
+    while cur and cur not in seen:
+        seen.add(cur)
+        b = blocks.get(cur)
+        if b is None:
+            return None
+        m = _REF_RE.search(b)
+        if m and m.group(1):
+            return m.group(1).rstrip("?")
+        ext = _EXTENDS_RE.search(b)
+        cur = ext.group(1) if ext else None
+    return None
+
+
 def export_sym_svg(lib_id: str) -> bytes:
     cli._require()
     sym_file, name = resolve_symbol(lib_id)

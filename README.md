@@ -118,7 +118,6 @@ added) and a one-click **→ Wishlist**. CLI: `kp standard list | add <id> | see
 | `kp init-libs --stock` / `kp register-house` | populate the global lib-tables |
 | `kp web` | launch the wizard |
 | `kp bom new/list/import/add/export` | build a Master BOM one part at a time (see below) |
-| `kp bom-web` | launch the BOM builder web app (→ http://127.0.0.1:8781) |
 | `kp verify` | headless end-to-end self-test (fully isolated) |
 
 ## BOM builder
@@ -128,8 +127,7 @@ Where the catalog curates reusable *parts*, the BOM builder assembles a per-boar
 BOM, one line at a time.
 
 ```
-kp bom-web                # → http://127.0.0.1:8781  (create a project, enrich lines in the browser)
-kp bom new "LED Driver"   # or drive it from the CLI
+kp bom new "LED Driver"   # from the CLI; in a browser, use the Cockpit's BOM tab
 kp bom import led-driver kicad-bom.csv   # seed lines from a KiCad grouped-BOM CSV
 kp bom export led-driver --format approved --out approved_parts.csv
 ```

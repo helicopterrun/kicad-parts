@@ -12,6 +12,20 @@ import shutil
 import tempfile
 from pathlib import Path
 
+# The real workspace (kicad-stack), captured before the sandbox redirects the parts
+# root: <workspace>/kicad-parts/kicad_parts/verify.py. Optional checks against sibling
+# repos look here first, then in /root (the original author's layout).
+_WORKSPACE = Path(os.environ.get("KICAD_COCKPIT_WORKSPACE")
+                  or Path(__file__).resolve().parents[2])
+
+
+def _sibling(rel: str) -> Path | None:
+    for base in (_WORKSPACE, Path("/root")):
+        p = base / rel
+        if p.exists():
+            return p
+    return None
+
 
 @contextlib.contextmanager
 def _temp_xdg():
@@ -100,8 +114,8 @@ def _run(root: Path) -> list[tuple[bool, str, str]]:
                         "stage": "workbench"})
         proj = root / "proj"
         proj.mkdir(exist_ok=True)
-        src = Path("/root/usb-uart-bridge-v1/approved_parts.csv")
-        if src.exists():
+        src = _sibling("usb-uart-bridge-v1/approved_parts.csv")
+        if src:
             shutil.copyfile(src, proj / "approved_parts.csv")
         else:
             (proj / "approved_parts.csv").write_text(",".join(catalog.APPROVED_COLS) + "\n", encoding="utf-8")
@@ -111,8 +125,8 @@ def _run(root: Path) -> list[tuple[bool, str, str]]:
         assert ok, f"promote failed: {missing}"
         changed, msg = catalog.sync_to_project("VERIFY-001", proj)
         assert changed, msg
-        vbs = Path("/root/design-block-generator/validate_block_spec.py")
-        if vbs.exists():
+        vbs = _sibling("design-block-generator/validate_block_spec.py")
+        if vbs:
             import importlib.util
             spec = importlib.util.spec_from_file_location("vbs", vbs)
             m = importlib.util.module_from_spec(spec)
@@ -134,8 +148,10 @@ def _run(root: Path) -> list[tuple[bool, str, str]]:
         # datasheet discovery + render (guarded on poppler)
         if shutil.which("pdftoppm") and shutil.which("pdftotext"):
             from kicad_bench import datasheet as dsmod
-            src = next(iter(Path("/root/lvds-driver-v1").glob("*.pdf")), None) \
-                or next(iter(Path("/root/usb-uart-bridge-v1").rglob("*.pdf")), None)
+            src = None
+            for rel in ("lvds-driver-v1", "usb-uart-bridge-v1"):
+                d = _sibling(rel)
+                src = src or (next(iter(d.rglob("*.pdf")), None) if d else None)
             if src:
                 dd = root / "Datasheets"
                 dd.mkdir(exist_ok=True)
