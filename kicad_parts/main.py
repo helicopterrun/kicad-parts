@@ -138,7 +138,7 @@ def _count_lib_entries(table) -> int:
     from kicad_bench.core import schparse
     if not table or not table.exists():
         return 0
-    return len(schparse.lib_nicknames(table.read_text()))
+    return len(schparse.lib_nicknames(table.read_text(encoding="utf-8")))
 
 
 def main(argv=None) -> int:

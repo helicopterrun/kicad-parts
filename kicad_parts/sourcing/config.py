@@ -31,7 +31,7 @@ def _load_file() -> dict:
             "reading secrets.yaml needs PyYAML — install the sourcing extra: "
             "pip install 'kicad-parts[sourcing]' (or set the *_ENV vars instead)"
         ) from e
-    data = yaml.safe_load(p.read_text()) or {}
+    data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
     return data if isinstance(data, dict) else {}
 
 

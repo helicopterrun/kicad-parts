@@ -38,7 +38,7 @@ def project_sym_libs(root: Path) -> list[Path]:
         if _SKIP_LIB.search(f.name):
             continue
         try:
-            if "\t(symbol " in f.read_text(errors="ignore"):
+            if "\t(symbol " in f.read_text(errors="ignore", encoding="utf-8"):
                 out.append(f)
         except OSError:
             pass
@@ -75,7 +75,7 @@ def import_board(root: str | Path, stage: str = "workbench",
 
     for lib in project_sym_libs(root):
         summary["libs"].append(lib.name)
-        text = lib.read_text(errors="ignore")
+        text = lib.read_text(errors="ignore", encoding="utf-8")
         for block in sexpr.top_level_symbol_blocks(text):
             m = re.match(r'\s*\(symbol\s+"([^"]+)"', block)
             if not m:

@@ -293,7 +293,7 @@ def _run_scaffold(args) -> int:
             print("  (dry-run — re-run without --dry-run to file it into the House library)")
             return 0
     else:
-        spec = json.loads(Path(args.spec).read_text())
+        spec = json.loads(Path(args.spec).read_text(encoding="utf-8"))
         meta = spec.get("meta") or spec
         pins = spec.get("pins") or []
     try:

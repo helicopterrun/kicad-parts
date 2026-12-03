@@ -22,14 +22,14 @@ def _repo(path):
 
 def test_library_git_endpoints_use_parts_root(tmp_path, monkeypatch):
     git = _repo(tmp_path)
-    (tmp_path / "catalog.csv").write_text("id,stage\n")
+    (tmp_path / "catalog.csv").write_text("id,stage\n", encoding="utf-8")
     (tmp_path / "house-lib").mkdir()
-    (tmp_path / "house-lib" / "House.kicad_sym").write_text("(kicad_symbol_lib)\n")
+    (tmp_path / "house-lib" / "House.kicad_sym").write_text("(kicad_symbol_lib)\n", encoding="utf-8")
     git("add", "-A")
     git("commit", "-qm", "init")
     monkeypatch.setenv("KICAD_PARTS_ROOT", str(tmp_path))
 
-    (tmp_path / "catalog.csv").write_text("id,stage\npart-1,wishlist\n")
+    (tmp_path / "catalog.csv").write_text("id,stage\npart-1,wishlist\n", encoding="utf-8")
 
     status = library.git_status()
     assert status["is_repo"] is True

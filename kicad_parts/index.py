@@ -135,7 +135,7 @@ def build(force: bool = False) -> list[SymRecord]:
     cache = paths.index_cache()
     if not force and cache.exists():
         try:
-            data = json.loads(cache.read_text())
+            data = json.loads(cache.read_text(encoding="utf-8"))
             if data.get("sig") == sig:
                 return [SymRecord(**r) for r in data["records"]]
         except Exception:
@@ -144,7 +144,7 @@ def build(force: bool = False) -> list[SymRecord]:
     for p, source in libs:
         records += _parse_lib(p, source)
     cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps({"sig": sig, "records": [asdict(r) for r in records]}))
+    cache.write_text(json.dumps({"sig": sig, "records": [asdict(r) for r in records]}), encoding="utf-8")
     return records
 
 

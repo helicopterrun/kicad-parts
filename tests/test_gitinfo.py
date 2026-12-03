@@ -25,12 +25,12 @@ def _repo(path):
 def _dirty_cockpit(path, git):
     """A committed repo with two tracked .cockpit files, then modified (working-tree dirty)."""
     (path / ".cockpit").mkdir()
-    (path / ".cockpit" / "bom_sourcing.json").write_text("{}")
-    (path / ".cockpit" / "bom_alternates.json").write_text("{}")
+    (path / ".cockpit" / "bom_sourcing.json").write_text("{}", encoding="utf-8")
+    (path / ".cockpit" / "bom_alternates.json").write_text("{}", encoding="utf-8")
     git("add", "-A")
     git("commit", "-qm", "init")
-    (path / ".cockpit" / "bom_sourcing.json").write_text('{"x": 1}')
-    (path / ".cockpit" / "bom_alternates.json").write_text('{"y": 2}')
+    (path / ".cockpit" / "bom_sourcing.json").write_text('{"x": 1}', encoding="utf-8")
+    (path / ".cockpit" / "bom_alternates.json").write_text('{"y": 2}', encoding="utf-8")
 
 
 def test_status_reports_changed_paths_with_leading_dot(tmp_path):
@@ -53,11 +53,11 @@ def test_commit_stages_all_and_clears_dirty(tmp_path):
 
 def test_commit_untracked_files_are_included(tmp_path):
     git = _repo(tmp_path)
-    (tmp_path / "seed.txt").write_text("x")
+    (tmp_path / "seed.txt").write_text("x", encoding="utf-8")
     git("add", "-A")
     git("commit", "-qm", "init")
     (tmp_path / ".cockpit").mkdir()
-    (tmp_path / ".cockpit" / "new.json").write_text("{}")   # brand-new untracked file
+    (tmp_path / ".cockpit" / "new.json").write_text("{}", encoding="utf-8")   # brand-new untracked file
     assert gitinfo.status(tmp_path)["dirty_count"] == 1
     assert gitinfo.commit(tmp_path, "add new")["committed"] is True
     assert gitinfo.status(tmp_path)["dirty_count"] == 0
@@ -73,7 +73,7 @@ def test_commit_rejects_empty_message(tmp_path):
 
 def test_commit_nothing_to_commit_on_clean_tree(tmp_path):
     git = _repo(tmp_path)
-    (tmp_path / "a.txt").write_text("x")
+    (tmp_path / "a.txt").write_text("x", encoding="utf-8")
     git("add", "-A")
     git("commit", "-qm", "init")
     r = gitinfo.commit(tmp_path, "noop")
@@ -92,12 +92,12 @@ def test_push_sends_ahead_commits_to_upstream(tmp_path):
     work = tmp_path / "work"
     subprocess.run(["git", "clone", "-q", str(bare), str(work)], check=True)
     git = _repo(work)                      # (re)sets user; clone already has origin
-    (work / "a.txt").write_text("x")
+    (work / "a.txt").write_text("x", encoding="utf-8")
     git("add", "-A")
     git("commit", "-qm", "init")
     git("push", "-q", "-u", "origin", "HEAD")
     # a new local commit → ahead by 1
-    (work / "a.txt").write_text("y")
+    (work / "a.txt").write_text("y", encoding="utf-8")
     git("commit", "-qam", "change")
     assert gitinfo.status(work)["ahead"] == 1
     r = gitinfo.push(work)

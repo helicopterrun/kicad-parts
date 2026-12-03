@@ -124,7 +124,7 @@ def add_board_to_product(bid: str, request: Request, body: dict = Body(...)):
     for sub in ("lib", "output"):
         (board_dir / sub).mkdir(parents=True, exist_ok=True)
         (board_dir / sub / ".gitkeep").touch()
-    (board_dir / "README.md").write_text(kbscaffold._board_readme(board))
+    (board_dir / "README.md").write_text(kbscaffold._board_readme(board), encoding="utf-8")
 
     result = None
     if template:
@@ -136,7 +136,7 @@ def add_board_to_product(bid: str, request: Request, body: dict = Body(...)):
         except ValueError as ex:
             raise HTTPException(400, str(ex))
 
-    text = cfg_path.read_text()
+    text = cfg_path.read_text(encoding="utf-8")
     if text and not text.endswith("\n"):
         text += "\n"
     text += (

@@ -57,7 +57,7 @@ def _load() -> dict:
     p = _csv_path()
     if p:
         try:
-            body = "\n".join(ln for ln in p.read_text().splitlines() if not ln.lstrip().startswith("#"))
+            body = "\n".join(ln for ln in p.read_text(encoding="utf-8").splitlines() if not ln.lstrip().startswith("#"))
             for row in csv.DictReader(io.StringIO(body)):
                 mpn = (row.get("mpn") or "").strip()
                 if not mpn:

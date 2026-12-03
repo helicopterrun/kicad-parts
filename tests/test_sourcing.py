@@ -151,10 +151,10 @@ def test_cache_roundtrip_and_ttl(sandbox):
     cache.put("k", {"a": 1})
     assert cache.get("k") == {"a": 1}
     assert cache.get("missing") is None
-    assert (sandbox / ".sourcing-cache" / ".gitignore").read_text() == "*\n"
+    assert (sandbox / ".sourcing-cache" / ".gitignore").read_text(encoding="utf-8") == "*\n"
     # age the entry past its TTL by rewriting the timestamp
     p = cache._path("k")
-    rec = json.loads(p.read_text()); rec["_ts"] = time.time() - 10_000; p.write_text(json.dumps(rec))
+    rec = json.loads(p.read_text(encoding="utf-8")); rec["_ts"] = time.time() - 10_000; p.write_text(json.dumps(rec), encoding="utf-8")
     assert cache.get("k", ttl=3600) is None                 # expired
     assert cache.get("k", ttl=-1) == {"a": 1}               # ttl<0 disables expiry
 
@@ -174,7 +174,7 @@ def test_config_env_precedence_and_missing(sandbox, monkeypatch):
 
 def test_config_reads_secrets_yaml(sandbox):
     (sandbox / "secrets.yaml").write_text(
-        "digikey_client_id: fileid\ndigikey_client_secret: filesecret\nmouser_api_key: filekey\n")
+        "digikey_client_id: fileid\ndigikey_client_secret: filesecret\nmouser_api_key: filekey\n", encoding="utf-8")
     assert config.digikey_credentials() == ("fileid", "filesecret")
     assert config.mouser_api_key() == "filekey"
 

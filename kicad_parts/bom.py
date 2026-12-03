@@ -398,7 +398,7 @@ def list_projects() -> list[dict[str, Any]]:
     out = []
     for p in sorted(d.glob("*.json")):
         try:
-            proj = json.loads(p.read_text())
+            proj = json.loads(p.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         cfg = proj.get("config", {})
@@ -416,7 +416,7 @@ def load_project(slug: str) -> dict[str, Any] | None:
     p = _project_path(slug)
     if not p.exists():
         return None
-    return json.loads(p.read_text())
+    return json.loads(p.read_text(encoding="utf-8"))
 
 
 def save_project(project: dict[str, Any]) -> None:
@@ -628,7 +628,7 @@ def _run_list(args) -> int:
 
 def _run_import(args) -> int:
     project = _require(args.slug)
-    text = Path(args.csv).read_text() if args.csv != "-" else __import__("sys").stdin.read()
+    text = Path(args.csv).read_text(encoding="utf-8") if args.csv != "-" else __import__("sys").stdin.read()
     added = import_kicad(project["slug"], text)
     print(f"✓ imported {added} line(s) into '{args.slug}'")
     return 0
@@ -659,7 +659,7 @@ def _run_export(args) -> int:
     else:
         out = json.dumps(export_json(project), indent=2)
     if args.out:
-        Path(args.out).write_text(out)
+        Path(args.out).write_text(out, encoding="utf-8")
         print(f"✓ wrote {args.format} export → {args.out}")
     else:
         print(out, end="" if out.endswith("\n") else "\n")

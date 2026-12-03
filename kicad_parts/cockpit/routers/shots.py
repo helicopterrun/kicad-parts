@@ -40,7 +40,7 @@ def _dir() -> Path:
     d = paths.parts_root() / ".cockpit-shots"
     if not d.exists():
         d.mkdir(parents=True, exist_ok=True)
-        (d / ".gitignore").write_text("*\n")     # never committed
+        (d / ".gitignore").write_text("*\n", encoding="utf-8")     # never committed
     return d
 
 

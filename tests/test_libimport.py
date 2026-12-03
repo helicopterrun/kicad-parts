@@ -16,11 +16,10 @@ def test_import_library_indexes_symbols_and_footprints(tmp_path, monkeypatch):
         '\t\t(property "Value" "Widget" (at 0 0 0))\n'
         '\t\t(property "Description" "Imported widget" (at 0 0 0))\n'
         '\t)\n'
-        ')\n'
-    )
+        ')\n', encoding="utf-8")
     pretty = src / "Widgets.pretty"
     pretty.mkdir()
-    (pretty / "Widget.kicad_mod").write_text('(footprint "Widget")\n')
+    (pretty / "Widget.kicad_mod").write_text('(footprint "Widget")\n', encoding="utf-8")
 
     root = tmp_path / "parts-root"
     monkeypatch.setenv("KICAD_PARTS_ROOT", str(root))

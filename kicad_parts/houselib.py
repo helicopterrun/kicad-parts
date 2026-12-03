@@ -47,7 +47,7 @@ def _sym_version() -> str:
     if sym:
         for f in sym.glob("*.kicad_sym"):
             try:
-                m = re.search(r"\(version\s+(\d+)\)", f.read_text()[:300])
+                m = re.search(r"\(version\s+(\d+)\)", f.read_text(encoding="utf-8")[:300])
                 if m:
                     return m.group(1)
             except OSError:
@@ -75,7 +75,7 @@ def symbol_names() -> list[str]:
     if not sym.exists():
         return []
     try:
-        root = sexpr.parse_sexpr(sym.read_text())
+        root = sexpr.parse_sexpr(sym.read_text(encoding="utf-8"))
     except Exception:
         return []
     return [s[1] for s in sexpr.children(root, "symbol")
@@ -93,7 +93,7 @@ def add_symbol(symbol_block: str) -> str:
     ensure_skeleton()
     _snapshot()
     name = _block_name(symbol_block)
-    text = paths.house_sym().read_text()
+    text = paths.house_sym().read_text(encoding="utf-8")
     header = _header_only(text)                      # preamble, no closing paren
     blocks = [b for b in _symbol_blocks(text) if _block_name(b) != name]
     blocks.append(symbol_block)
@@ -105,7 +105,7 @@ def add_symbol(symbol_block: str) -> str:
 def set_property(name: str, key: str, value: str) -> None:
     """Set a property (e.g. Footprint) on an existing house symbol. Atomic rewrite."""
     _snapshot()
-    text = paths.house_sym().read_text()
+    text = paths.house_sym().read_text(encoding="utf-8")
     header = _header_only(text)
     blocks, found = [], False
     for b in _symbol_blocks(text):

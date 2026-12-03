@@ -15,23 +15,41 @@ rather than reinventing them.
 
 ## Install
 
+**Windows:** don't install by hand. Run the bootstrap in
+`kicad-bench/windows-onboarding/`. It clones this repo next to `kicad-bench` and installs
+`kp` into the same pipx environment as `kb`, because `kp` imports `kicad_bench`
+directly. Then open a new terminal and run `kp doctor`. If you clone this repo yourself
+on Windows, run `git config --global core.longpaths true` first; some paths under
+`.cockpit-feedback-files/` are too long for Windows' default limit.
+
+**Linux / macOS:**
+
 ```sh
-cd /root/kicad-parts
-pip install -e . --break-system-packages    # exposes the `kp` CLI
+cd kicad-parts
+pip install -e '.[cockpit,sourcing]' --break-system-packages   # exposes the `kp` CLI
 kp doctor                                    # checks kicad-cli + libraries + data
 ```
 
-`kicad_bench` must be importable (it is, as a sibling editable install). Requires KiCad 10
-`kicad-cli` on PATH.
+`kicad_bench` must be importable from the same Python (install `kicad-bench` editable
+alongside it). Requires KiCad 10 `kicad-cli` on PATH. `kp` finds KiCad's stock libraries
+and settings folder on Linux, macOS and Windows. Override with `KICAD_SYMBOL_DIR` /
+`KICAD_CONFIG_HOME` if KiCad is installed somewhere unusual.
 
 ## First-time setup
 
-The machine's **global KiCad lib-tables are empty**, so headless KiCad/kicad-cli resolve no
-library at all (this is why binding parts by `lib_id` was manual before). Register them once:
+A normal **desktop** KiCad 10 install already includes the stock libraries through its
+global `sym-lib-table` / `fp-lib-table`. There, `kp init-libs --stock` sees that and
+changes nothing; you only need:
+
+```sh
+kp register-house         # register the House symbol + footprint libraries
+```
+
+On a **headless** machine (e.g. a server with only `kicad-cli`), the global lib-tables
+start empty, so headless KiCad resolves no library at all. Register the stock ones too:
 
 ```sh
 kp init-libs --stock      # register all 222 stock symbol libs + 155 footprint libs
-kp register-house         # register the House symbol + footprint libraries
 ```
 
 Both are idempotent and back up the table before the first append.

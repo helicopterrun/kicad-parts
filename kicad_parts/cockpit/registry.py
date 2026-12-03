@@ -68,7 +68,7 @@ class BoardRegistry:
         p = _state_path()
         if p.is_file():
             try:
-                d = json.loads(p.read_text())
+                d = json.loads(p.read_text(encoding="utf-8"))
                 self._active = d.get("active")
                 self._added = list(d.get("added", []))
             except (OSError, json.JSONDecodeError):
