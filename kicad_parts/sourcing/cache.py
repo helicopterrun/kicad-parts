@@ -25,7 +25,7 @@ def cache_dir() -> Path:
     d = paths.parts_root() / CACHE_DIRNAME
     if not d.exists():
         d.mkdir(parents=True, exist_ok=True)
-        (d / ".gitignore").write_text("*\n")     # regenerable — never committed
+        (d / ".gitignore").write_text("*\n", encoding="utf-8")     # regenerable — never committed
     return d
 
 
@@ -40,7 +40,7 @@ def get(key: str, ttl: int = DEFAULT_TTL) -> dict | None:
     if not p.is_file():
         return None
     try:
-        rec = json.loads(p.read_text())
+        rec = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
     if ttl >= 0 and (time.time() - rec.get("_ts", 0)) > ttl:
@@ -54,7 +54,7 @@ def put(key: str, payload: dict) -> None:
     rec = json.dumps({"_ts": time.time(), "key": key, "payload": payload})
     fd, tmp = tempfile.mkstemp(dir=str(p.parent), suffix=".tmp")
     try:
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(rec)
         os.replace(tmp, p)
     finally:

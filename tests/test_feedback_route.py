@@ -27,7 +27,7 @@ def test_create_feedback_writes_inbox(tmp_path, monkeypatch):
     result = feedback.create_feedback({"kind": "bug", "title": "submit fails"})
 
     assert result["ok"] is True
-    assert "- [ ] [bug] submit fails" in (tmp_path / ".cockpit-feedback.md").read_text()
+    assert "- [ ] [bug] submit fails" in (tmp_path / ".cockpit-feedback.md").read_text(encoding="utf-8")
 
 
 def test_create_feedback_saves_attachments(tmp_path, monkeypatch):
@@ -45,7 +45,7 @@ def test_create_feedback_saves_attachments(tmp_path, monkeypatch):
 
     [attachment] = result["attachments"]
     saved = tmp_path / attachment["relative_path"]
-    inbox = (tmp_path / ".cockpit-feedback.md").read_text()
+    inbox = (tmp_path / ".cockpit-feedback.md").read_text(encoding="utf-8")
 
     assert saved.read_bytes() == b"png-bytes"
     assert attachment["name"] == "screen-shot.png"

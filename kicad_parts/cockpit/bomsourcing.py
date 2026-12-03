@@ -38,7 +38,7 @@ def _path(root: Path) -> Path:
 def read(root: Path) -> dict:
     p = _path(root)
     try:
-        data = json.loads(p.read_text()) if p.is_file() else {}
+        data = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
     except (OSError, json.JSONDecodeError):
         return {}
     return data if isinstance(data, dict) else {}

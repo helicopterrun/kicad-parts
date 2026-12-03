@@ -42,7 +42,7 @@ def _dir(cfg: Config) -> Path:
 def _read_text(cfg: Config, name: str) -> str:
     p = _dir(cfg) / name
     try:
-        return p.read_text(errors="replace") if p.is_file() else ""
+        return p.read_text(errors="replace", encoding="utf-8") if p.is_file() else ""
     except OSError:
         return ""
 
@@ -145,7 +145,7 @@ def _readme_lede(root: Path) -> str | None:
     if not p.is_file():
         return None
     try:
-        lines = p.read_text(errors="replace").splitlines()
+        lines = p.read_text(errors="replace", encoding="utf-8").splitlines()
     except OSError:
         return None
     buf: list[str] = []
@@ -172,7 +172,7 @@ def _product_line(root: Path) -> str | None:
         if not p.is_file():
             continue
         try:
-            m = _PRODUCT_RE.search(p.read_text(errors="replace"))
+            m = _PRODUCT_RE.search(p.read_text(errors="replace", encoding="utf-8"))
         except OSError:
             continue
         if m:
@@ -188,7 +188,7 @@ def _approved_parts(cfg: Config) -> int | None:
     if not p.is_file():
         return None
     try:
-        rows = [ln for ln in p.read_text(errors="replace").splitlines() if ln.strip()]
+        rows = [ln for ln in p.read_text(errors="replace", encoding="utf-8").splitlines() if ln.strip()]
     except OSError:
         return None
     return max(0, len(rows) - 1) if rows else 0     # minus header
@@ -290,7 +290,7 @@ def render_doc_md(cfg: Config, name: str) -> str:
     p = cfg.root / name
     if p.parent.resolve() != cfg.root.resolve() or not p.is_file():
         raise ValueError(f"no such doc: {name}")
-    return _md_to_html(p.read_text(errors="replace"), name)
+    return _md_to_html(p.read_text(errors="replace", encoding="utf-8"), name)
 
 
 def _md_to_html(text: str, title: str) -> str:

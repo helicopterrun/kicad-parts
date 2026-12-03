@@ -31,13 +31,13 @@ def sandbox(tmp_path, monkeypatch):
 
 
 def _names():
-    text = REAL_HOUSE.read_text()
+    text = REAL_HOUSE.read_text(encoding="utf-8")
     return [M._name(M.parse(b)) for b in sexpr.top_level_symbol_blocks(text)]
 
 
 # ── pure parse/emit (no sandbox needed) ────────────────────────────────────────────
 def test_emit_idempotent_and_quote_preserving():
-    text = REAL_HOUSE.read_text()
+    text = REAL_HOUSE.read_text(encoding="utf-8")
     for b in sexpr.top_level_symbol_blocks(text):
         t0 = M.parse(b)
         e1 = M.emit_sexpr(t0)
@@ -46,7 +46,7 @@ def test_emit_idempotent_and_quote_preserving():
 
 
 def test_quoted_atom_stays_quoted():
-    text = REAL_HOUSE.read_text()
+    text = REAL_HOUSE.read_text(encoding="utf-8")
     block = next(b for b in sexpr.top_level_symbol_blocks(text)
                  if M._name(M.parse(b)) == "MMBT3904")
     t = M.parse(M.emit_sexpr(M.parse(block)))
@@ -73,11 +73,11 @@ def test_noop_save_preserves_model(sandbox, name):
 
 def test_noop_save_keeps_symbol_count(sandbox):
     from kicad_parts.core import paths
-    n0 = len(sexpr.top_level_symbol_blocks(paths.house_sym().read_text()))
+    n0 = len(sexpr.top_level_symbol_blocks(paths.house_sym().read_text(encoding="utf-8")))
     for nm in _names():
         if M.load_model(f"House:{nm}").get("editable"):
             M.save_model(M.load_model(f"House:{nm}"))
-    n1 = len(sexpr.top_level_symbol_blocks(paths.house_sym().read_text()))
+    n1 = len(sexpr.top_level_symbol_blocks(paths.house_sym().read_text(encoding="utf-8")))
     assert n0 == n1
 
 

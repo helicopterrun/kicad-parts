@@ -56,7 +56,7 @@ def test_value_filters_matches_capacitance_and_voltage_numerically():
 def test_jlcbasic_lookup_by_mpn_and_lcsc(tmp_path, monkeypatch):
     csv = tmp_path / "basic.csv"
     csv.write_text("# generated\nmpn,manufacturer,package,value,function,min_qty_price,notes\n"
-                   "0402B102K500NT,FH,0402,,Capacitors / MLCC,0.0006,LCSC:C1523\n")
+                   "0402B102K500NT,FH,0402,,Capacitors / MLCC,0.0006,LCSC:C1523\n", encoding="utf-8")
     monkeypatch.setenv("JLCPCB_BASIC_CSV", str(csv))
     monkeypatch.setattr(jlcbasic, "_cache", None)
     try:
@@ -74,7 +74,7 @@ def test_basic_match_finds_part_by_value_and_package(tmp_path, monkeypatch):
     csv.write_text("mpn,manufacturer,package,value,function,min_qty_price,notes\n"
                    "0402B102K500NT,FH,0402,,Capacitors / MLCC,0.0006,LCSC:C1523\n"
                    "CL05B104KB,Samsung,0402,,Capacitors / MLCC,0.002,LCSC:C307331\n"
-                   "0805W8F100KT5E,UNI,0805,,Resistors / Chip,0.003,LCSC:C25271\n")
+                   "0805W8F100KT5E,UNI,0805,,Resistors / Chip,0.003,LCSC:C25271\n", encoding="utf-8")
     monkeypatch.setenv("JLCPCB_BASIC_CSV", str(csv))
     monkeypatch.setattr(jlcbasic, "_cache", None)
     monkeypatch.setattr(jlcbasic, "_resolved", {})
@@ -100,7 +100,7 @@ def test_catalog_groups_by_category_and_sorts_by_value(tmp_path, monkeypatch):
                    "R1,UR,0402,,Resistors / Chip,0.001,LCSC:C1\n"
                    "R2,UR,0402,,Resistors / Chip,0.001,LCSC:C2\n"
                    "C1,FH,0402,,Capacitors / MLCC,0.002,LCSC:C3\n"
-                   "D1,X,SOD-123,,Diodes / Schottky,0.01,LCSC:C4\n")
+                   "D1,X,SOD-123,,Diodes / Schottky,0.01,LCSC:C4\n", encoding="utf-8")
     monkeypatch.setenv("JLCPCB_BASIC_CSV", str(csv))
     monkeypatch.setattr(jlcbasic, "_cache", None)
     vals = {"C1": "10kΩ", "C2": "1kΩ", "C3": "100nF"}     # C4 diode has no magnitude value

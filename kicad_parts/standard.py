@@ -17,7 +17,7 @@ _DATA = Path(__file__).parent / "data" / "standard_parts.json"
 
 
 def load() -> list[dict]:
-    return json.loads(_DATA.read_text())
+    return json.loads(_DATA.read_text(encoding="utf-8"))
 
 
 def _coverage_index():

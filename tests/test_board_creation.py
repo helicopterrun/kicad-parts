@@ -17,7 +17,7 @@ def write_product(root: Path, boards: list[str]) -> None:
     for board in boards:
         board_dir = root / "hardware" / board
         board_dir.mkdir(parents=True)
-        (board_dir / f"{board}.kicad_sch").write_text("(kicad_sch (version 20250114))\n")
+        (board_dir / f"{board}.kicad_sch").write_text("(kicad_sch (version 20250114))\n", encoding="utf-8")
     text = '[product]\nname = "demo-product"\n\n'
     for board in boards:
         text += (
@@ -25,7 +25,7 @@ def write_product(root: Path, boards: list[str]) -> None:
             f'name = "{board}"\n'
             f'root_sch = "hardware/{board}/{board}.kicad_sch"\n\n'
         )
-    (root / "kicad-bench.toml").write_text(text)
+    (root / "kicad-bench.toml").write_text(text, encoding="utf-8")
 
 
 def test_add_board_to_product_appends_config_and_tree(tmp_path, monkeypatch):
@@ -44,7 +44,7 @@ def test_add_board_to_product_appends_config_and_tree(tmp_path, monkeypatch):
     assert result["board"] == "aux-board"
     assert (root / "hardware" / "aux-board" / "README.md").is_file()
     assert (root / "hardware" / "aux-board" / "lib" / ".gitkeep").is_file()
-    text = (root / "kicad-bench.toml").read_text()
+    text = (root / "kicad-bench.toml").read_text(encoding="utf-8")
     assert 'name         = "aux-board"' in text
     assert 'root_sch     = "hardware/aux-board/aux-board.kicad_sch"' in text
     assert result["active"] == "demo-product-aux-board"

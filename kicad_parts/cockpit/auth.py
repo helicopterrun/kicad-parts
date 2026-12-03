@@ -27,7 +27,7 @@ def load_token() -> tuple[str, bool]:
         return tok, False
     path = Path(os.environ.get(TOKEN_FILE_ENV) or DEFAULT_TOKEN_FILE)
     try:
-        tok = path.read_text().strip()
+        tok = path.read_text(encoding="utf-8").strip()
     except OSError:
         tok = ""
     if tok:

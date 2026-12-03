@@ -63,7 +63,7 @@ def load() -> list[dict]:
     p = paths.catalog_csv()
     if not p.exists():
         return []
-    rows = _strip_comments(p.read_text().splitlines())
+    rows = _strip_comments(p.read_text(encoding="utf-8").splitlines())
     if not rows:
         return []
     out = list(csv.DictReader(rows))
@@ -186,7 +186,7 @@ def promote(key: str) -> tuple[bool, list[str]]:
 def _approved_mpns(approved_csv: Path) -> set[str]:
     if not approved_csv.exists():
         return set()
-    rows = _strip_comments(approved_csv.read_text().splitlines())
+    rows = _strip_comments(approved_csv.read_text(encoding="utf-8").splitlines())
     if not rows:
         return set()
     return {r.get("mpn", "").strip() for r in csv.DictReader(rows)}
@@ -216,7 +216,7 @@ def sync_to_project(key: str, product_root: str | Path) -> tuple[bool, str]:
     buf = io.StringIO()
     csv.writer(buf).writerow([row.get(c, "") for c in APPROVED_COLS])
     line = buf.getvalue()
-    text = approved.read_text()
+    text = approved.read_text(encoding="utf-8")
     if not text.endswith("\n"):
         line = "\n" + line
     with open(approved, "a", encoding="utf-8") as f:

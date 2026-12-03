@@ -324,7 +324,7 @@ def _resolve_house(lib_id: str):
         raise ValueError("only House symbols are editable; clone stock symbols first")
     name = lib_id.split(":", 1)[1]
     sym_file = paths.house_sym()
-    text = sym_file.read_text()
+    text = sym_file.read_text(encoding="utf-8")
     for block in _top_blocks(text):
         tree = parse(block)
         if _name(tree) == name:
@@ -590,7 +590,7 @@ def clone_to_house(src_lib_id: str, new_name: str | None = None) -> str:
     Returns the new "House:NAME". `extends`-derived symbols are flattened against their base.
     """
     sym_file, src_name = preview.resolve_symbol(src_lib_id)
-    text = sym_file.read_text()
+    text = sym_file.read_text(encoding="utf-8")
     blocks = {}
     for b in _top_blocks(text):
         t = parse(b)

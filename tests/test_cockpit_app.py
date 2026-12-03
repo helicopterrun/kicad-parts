@@ -51,11 +51,10 @@ class Client:
 def client(tmp_path, monkeypatch):
     repo = tmp_path / "fixture-board"
     repo.mkdir()
-    (repo / "fixture-board.kicad_sch").write_text("(kicad_sch (version 20231120))")
+    (repo / "fixture-board.kicad_sch").write_text("(kicad_sch (version 20231120))", encoding="utf-8")
     (repo / "kicad-bench.toml").write_text(
         '[project]\nroot = "."\n\n'
-        '[[boards]]\nname = "fixture-board"\nroot_sch = "fixture-board.kicad_sch"\n'
-    )
+        '[[boards]]\nname = "fixture-board"\nroot_sch = "fixture-board.kicad_sch"\n', encoding="utf-8")
     monkeypatch.setenv("KICAD_COCKPIT_WORKSPACE", str(tmp_path))
     monkeypatch.setenv("KICAD_PARTS_ROOT", str(tmp_path / "parts-root"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
@@ -116,7 +115,7 @@ def test_feedback_report_appends_markdown(client):
     assert body["report"] == {"kind": "feature", "title": "add issue inbox"}
 
     from pathlib import Path
-    text = Path(body["path"]).read_text()
+    text = Path(body["path"]).read_text(encoding="utf-8")
     assert "# Cockpit feedback" in text
     assert "- [ ] [feature] add issue inbox" in text
     assert "  - board: fixture-board" in text
